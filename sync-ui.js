@@ -4,7 +4,8 @@
   const PR = window.PR;
   const api = window.plattenregal;
   const { $, esc } = PR;
-  const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new';
+  // GitHub-Seite vorausgefüllt: Name, kein Ablaufdatum, nur Lese-/Schreibrecht auf Dateien
+  const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new?name=Plattenregal&description=Abgleich%20f%C3%BCr%20Plattenregal%20(iPhone%20und%20Computer)&expires_in=none&contents=write';
 
   function ago(iso) {
     if (!iso) return 'noch nie';
@@ -39,15 +40,12 @@
       <h3>iPhone &amp; Abgleich</h3>
       <p>Damit die Sammlung auch auf dem iPhone läuft, wird sie <strong>verschlüsselt</strong> bei GitHub abgelegt. Ohne den Schlüssel sieht dort niemand etwas. Das iPhone bekommt den Schlüssel einmalig per QR-Code – danach nie wieder ein Passwort.</p>
       <ol class="steps">
-        <li><button class="link-btn" id="sy-token-link">Bei GitHub einen Zugangsschlüssel anlegen</button> (Konto, auf dem „plattenregal“ liegt):
-          <ul>
-            <li>Name: <em>Plattenregal</em> · Ablauf: möglichst lang (z. B. 1 Jahr)</li>
-            <li>„Repository access“ → <em>Only select repositories</em> → <b>plattenregal</b> und <b>plattenregal-web</b></li>
-            <li>„Permissions“ → „Repository permissions“ → <b>Contents: Read and write</b></li>
-            <li>„Generate token“ → Schlüssel kopieren</li>
-          </ul>
-        </li>
-        <li>Hier einfügen und verbinden:</li>
+        <li><button class="btn btn-soft btn-sm" id="sy-token-link"><span data-icon="external"></span>GitHub-Seite öffnen</button><br>
+          <span class="small">Die Seite ist schon ausgefüllt (Name, Berechtigung, kein Ablaufdatum). Falls GitHub nach der Anmeldung fragt: anmelden.</span></li>
+        <li>Etwas nach unten scrollen zu <b>„Repository access“</b> → <b>„Only select repositories“</b> → im Auswahlfeld <b>plattenregal</b> und <b>plattenregal-web</b> anhaken.</li>
+        <li>Ganz unten auf den grünen Knopf <b>„Generate token“</b> → im Fenster noch einmal <b>„Generate token“</b>.</li>
+        <li>Der Schlüssel erscheint einmalig (beginnt mit <code>github_pat_</code>): auf das <b>Kopier-Symbol</b> daneben klicken.</li>
+        <li>Hier einfügen und <b>Verbinden</b> klicken:</li>
       </ol>
       <div class="manual-code"><input id="sy-token" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false"><button class="btn btn-primary btn-sm" id="sy-connect">Verbinden</button></div>
       <p class="listen-status" id="sy-state" hidden></p>
@@ -55,6 +53,7 @@
         <p class="muted small">Auf dem ersten Computer unter „iPhone &amp; Abgleich“ den Verbindungscode kopieren und hier einfügen.</p>
         <div class="manual-code"><input id="sy-code" placeholder="PRV1.…" autocomplete="off" spellcheck="false"><button class="btn btn-soft btn-sm" id="sy-code-go">Verbinden</button></div>
       </details>`;
+    PR.fillIcons(box);
     $('#sy-token-link', box).onclick = () => api.openExternal(TOKEN_URL);
     const stateEl = $('#sy-state', box);
     const run = async (fn) => {
