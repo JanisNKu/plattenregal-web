@@ -9,6 +9,7 @@
   const FACTS_DAYS = 180;
   const FAME_DAYS = 90;
   let currentId = null;
+  let currentSong = null;
   let token = 0;
   const loading = new Set();
 
@@ -38,11 +39,12 @@
 
   /* ---------------- Öffnen ---------------- */
   PR.albumInfo = {
-    open(r) {
+    open(r, song) {
       currentId = r.id;
+      currentSong = song || null;
       const my = ++token;
       render();
-      if (stale(r.facts, FACTS_DAYS) && !loading.has('f' + r.id)) loadFacts(r, my);
+      if ((stale(r.facts, FACTS_DAYS) || (r.facts && (r.facts.v || 0) < 2)) && !loading.has('f' + r.id)) loadFacts(r, my);
       if (stale(r.fame, FAME_DAYS) && !loading.has('m' + r.id)) loadFame(r, my);
       else rankSiblings(r);
     },
@@ -129,7 +131,7 @@
 
   function factsHtml(r) {
     const f = r.facts || {};
-    const t = f.tracks;
+    const t = f.tracks || statsFromTracklist(f.tracklist);
     const rows = [];
     const first = f.firstDate || (r.year ? String(r.year) : '');
     if (first) {
@@ -150,10 +152,24 @@
     const same = r.year ? PR.records().filter((x) => x.id !== r.id && x.year === r.year).length : 0;
     if (same) rows.push(['Aus demselben Jahr', `<button class="link-btn" data-year="${r.year}">${same} weitere ${same === 1 ? 'Platte' : 'Platten'} von ${r.year} im Regal</button>`]);
     let html = rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` : '';
+    if (f.tracklist && f.tracklist.length) {
+      const hit = currentSong ? f.tracklist.findIndex((x) => L.matchSong([x], currentSong)) : -1;
+      const multi = new Set(f.tracklist.map((x) => x[2])).size > 1;
+      html += `<details class="tl"${hit >= 0 ? ' open' : ''}><summary>Titelliste (${f.tracklist.length} Titel)</summary><ol>${f.tracklist.map((x, i) => `<li class="${i === hit ? 'hit' : ''}">${multi ? `<span class="tl-disc">${x[2]}</span>` : ''}<span class="tl-title">${esc(x[0])}</span><span class="tl-len">${x[1] ? fmtDur(x[1]) : ''}</span></li>`).join('')}</ol></details>`;
+    }
     if (loading.has('f' + r.id)) html += '<p class="listen-status"><span class="spinner"></span>Album-Infos werden geladen …</p>';
     else if (!t) html += '<p class="hint" style="margin-top:8px">Laufzeit und Titel erscheinen, sobald die Titelliste geladen ist.</p>';
     if (f.none && !rows.length) html += '<p class="muted">Zu dieser Platte gibt es keine weiteren Angaben.</p>';
     return html;
+  }
+
+  /** Laufzeit usw. aus der MusicBrainz-Titelliste, falls Apple nichts geliefert hat. */
+  function statsFromTracklist(list) {
+    if (!list || !list.length) return null;
+    const timed = list.filter((x) => x[1]);
+    const total = timed.reduce((s, x) => s + x[1], 0);
+    const longest = timed.slice().sort((a, b) => b[1] - a[1])[0];
+    return { count: list.length, discs: new Set(list.map((x) => x[2])).size, total, avg: timed.length ? Math.round(total / timed.length) : 0, longest: longest ? { title: longest[0], duration: longest[1] } : null };
   }
 
   function regionShort(name) {

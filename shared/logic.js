@@ -131,6 +131,30 @@
     return score;
   }
 
+  /**
+   * Lied in der Titelliste einer Platte suchen. Alle Suchwörter müssen im selben Liedtitel stehen
+   * (Tippfehler bei längeren Wörtern erlaubt). Liefert den Titel oder null.
+   */
+  function matchSong(tracklist, query) {
+    if (!tracklist || !tracklist.length) return null;
+    const tokens = Array.isArray(query) ? query : tokenize(query);
+    if (!tokens.length || tokens.join('').length < 3) return null;
+    for (const t of tracklist) {
+      const title = Array.isArray(t) ? t[0] : t;
+      const n = normalize(title);
+      if (!n) continue;
+      const words = n.split(' ');
+      const ok = tokens.every((tok) => {
+        if (n.includes(tok)) return true;
+        const tol = tokenTolerance(tok);
+        if (!tol) return false;
+        return words.some((w) => w.length >= 3 && (levenshtein(tok, w, tol) <= tol || (w.length > tok.length && levenshtein(tok, w.slice(0, tok.length), tol) <= tol)));
+      });
+      if (ok) return title;
+    }
+    return null;
+  }
+
   function tokenize(query) {
     return normalize(query).split(' ').filter(Boolean);
   }
@@ -233,7 +257,7 @@
   return {
     EDITIONS, STATUS,
     normalize, artistKey, albumKey, artistSortKey, levenshtein, similarity,
-    buildSearchIndex, matchQuery, tokenize,
+    buildSearchIndex, matchQuery, matchSong, tokenize,
     guessEdition, decadeOf, decadeLabel,
     findDuplicates, duplicateIds, artistProfile, mergeDocs
   };

@@ -215,7 +215,7 @@
       <div class="modal-body help">
         <h3>Stöbern</h3>
         <ul>
-          <li>Oben ins Suchfeld tippen – Tippfehler und Akzente sind egal („beatels“, „bjork“).</li>
+          <li>Oben ins Suchfeld tippen – Tippfehler und Akzente sind egal („beatels“, „bjork“). Auch <b>Lieder</b> lassen sich suchen („teen spirit“) – die Platte erscheint dann mit ♪ und dem Lied.</li>
           <li>Links nach Genre, Stil, Jahrzehnt, Art der Ausgabe oder Regalabschnitt filtern. Mehrere Genres gleichzeitig sind möglich.</li>
           <li>Die Farbe einer Karte zeigt das Genre.</li>
         </ul>

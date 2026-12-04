@@ -268,7 +268,7 @@
     findCover: (rec) => online.findCover(rec),
     artistAlbums: (artist) => online.artistAlbums(artist),
     barcodeLookup: (code) => online.barcodeLookup(code),
-    albumFacts: (rec) => online.albumFacts(rec),
+    albumFacts: (rec, bg) => online.albumFacts(rec, bg),
     albumFame: (rec, opts) => online.albumFame(rec, opts),
     cameraAccess: async () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
     openExternal: async (url) => { window.open(url, '_blank', 'noopener'); },

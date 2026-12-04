@@ -261,22 +261,30 @@
   }
 
   const exactHit = new Set();
+  const songHit = new Map();   // Platte → gefundenes Lied
+  PR.songHit = (id) => songHit.get(id) || null;
   function searchMatches() {
     const tokens = L.tokenize(state.filters.q);
     const list = pool();
     exactHit.clear();
+    songHit.clear();
     if (!tokens.length) return list;
     return list.filter((r) => {
       const score = L.matchQuery(indexOf(r), tokens);
       // Genaue Treffer stehen vor Treffern mit Tippfehler-Toleranz
       if (score >= tokens.length * 2) exactHit.add(r.id);
-      return score > 0;
+      if (score > 0) return true;
+      // Sonst: steckt das gesuchte Lied auf dieser Platte?
+      const song = L.matchSong(r.facts && r.facts.tracklist, tokens);
+      if (song) { songHit.set(r.id, song); return true; }
+      return false;
     });
   }
+  const hitRank = (r) => (exactHit.has(r.id) ? 2 : songHit.has(r.id) ? 0 : 1);
   function sortList(list) {
     const cmp = SORTS[state.sort] || SORTS.artist;
-    if (!state.filters.q || !exactHit.size || exactHit.size === list.length) return list.sort(cmp);
-    return list.sort((a, b) => (exactHit.has(b.id) - exactHit.has(a.id)) || cmp(a, b));
+    if (!state.filters.q) return list.sort(cmp);
+    return list.sort((a, b) => (hitRank(b) - hitRank(a)) || cmp(a, b));
   }
 
   const collator = new Intl.Collator('de', { sensitivity: 'base', numeric: true });
@@ -293,7 +301,7 @@
   PR.SORTS = SORTS;
 
   function groupOf(r) {
-    if (state.mixedHits) return exactHit.has(r.id) ? 'Treffer' : 'Ähnlich geschrieben';
+    if (state.mixedHits) return songHit.has(r.id) ? '♪ In Liedern gefunden' : exactHit.has(r.id) ? 'Treffer' : 'Ähnlich geschrieben';
     switch (state.sort) {
       case 'artist': {
         const c = (L.artistSortKey(r.artist)[0] || '#').toUpperCase();
@@ -367,6 +375,7 @@
         <p class="card-artist">${esc(r.artist)}</p>
         <p class="card-meta"><span class="gdot"></span><span>${esc(meta)}</span></p>
         ${r.rating ? `<p class="card-rating">${PR.starsHtml(r.rating)}</p>` : ''}
+        ${songHit.has(r.id) ? `<p class="card-song" title="Lied auf dieser Platte">♪ ${esc(songHit.get(r.id))}</p>` : ''}
       </div>
     </div>`;
   }
@@ -377,7 +386,7 @@
     return `<div class="row${sel ? ' selected' : ''}" role="listitem" tabindex="0" data-id="${esc(r.id)}" style="--g:${color}"${canDrag() ? ' draggable="true"' : ''}>
       ${state.selecting ? `<span class="row-sel">${selectBox(r)}</span>` : ''}
       <span class="row-art art">${artHtml(r, 100)}</span>
-      <span class="row-main"><strong>${esc(r.album)}</strong><span>${esc(r.artist)}</span></span>
+      <span class="row-main"><strong>${esc(r.album)}</strong><span>${esc(r.artist)}${songHit.has(r.id) ? ` · <em class="row-song">♪ ${esc(songHit.get(r.id))}</em>` : ''}</span></span>
       <span class="row-year">${r.year || '–'}</span>
       <span class="row-style"><span class="gdot"></span>${esc(r.style || r.genre || '')}</span>
       <span class="row-badges">${badgesHtml(r)}</span>
@@ -532,7 +541,7 @@
     const base = searchMatches();
     const list = sortList(base.filter((r) => passes(r, state.filters)));
     state.current = list;
-    state.mixedHits = !!state.filters.q && list.some((r) => exactHit.has(r.id)) && list.some((r) => !exactHit.has(r.id));
+    state.mixedHits = !!state.filters.q && new Set(list.map(hitRank)).size > 1;
     // Auswahl bereinigen (gelöschte Einträge)
     for (const id of Array.from(state.selected)) if (!PR.byId(id)) state.selected.delete(id);
     renderSidebar(base);
@@ -547,6 +556,7 @@
       : `<strong>${list.length.toLocaleString('de-DE')}</strong> von ${total.toLocaleString('de-DE')} ${noun[1]}`;
     $('#btn-random').disabled = state.mode === 'wunsch' || list.length === 0;
     $('#search-clear').hidden = !state.filters.q;
+    document.querySelectorAll('#tabbar [data-tab="regal"], #tabbar [data-tab="wunsch"]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tab === state.mode));
     $('#view-cards').setAttribute('aria-pressed', state.view === 'cards');
     $('#view-list').setAttribute('aria-pressed', state.view === 'list');
     $('#sort').value = state.sort;
@@ -695,7 +705,7 @@
     const item = e.target.closest('.card, .row:not(.row-head)');
     if (!item) return;
     if (state.selecting) toggleSelect(item.dataset.id);
-    else PR.openDetail(item.dataset.id);
+    else PR.openDetail(item.dataset.id, { song: songHit.get(item.dataset.id) });
   });
   $('#grid').addEventListener('keydown', (e) => {
     const item = e.target.closest('.card, .row:not(.row-head)');
@@ -750,6 +760,42 @@
   $('#btn-add').addEventListener('click', () => PR.openForm(null, state.mode === 'wunsch' ? { wish: true } : null));
   $('#btn-settings').addEventListener('click', () => PR.openSettings());
   $('#btn-stats').addEventListener('click', () => PR.openStats());
+
+  $('#tabbar').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tab]');
+    if (!b) return;
+    const t = b.dataset.tab;
+    if (t === 'regal' || t === 'wunsch') {
+      if (state.mode === t) { $('.main').scrollTo({ top: 0, behavior: 'smooth' }); return; }
+      PR.closeDetail && PR.drawerOpen && PR.drawerOpen() && PR.closeDetail();
+      PR.setMode(t);
+    } else if (t === 'random') { if (state.mode === 'wunsch') PR.setMode('regal'); PR.openRandom(); }
+    else if (t === 'add') PR.openForm(null, state.mode === 'wunsch' ? { wish: true } : null);
+    else if (t === 'more') PR.openMore();
+  });
+
+  /** „Mehr“-Blatt auf dem iPhone. */
+  PR.openMore = function () {
+    const m = PR.openModal(`
+      <div class="modal-head"><h2>Mehr</h2><button class="close-x" data-close aria-label="Schließen">×</button></div>
+      <div class="modal-body more-list">
+        <button data-more="stats"><span data-icon="chart"></span><span><strong>Statistik</strong><small>Genres, Jahrzehnte, Top-Interpreten</small></span></button>
+        <button data-more="select"><span data-icon="select"></span><span><strong>Mehrere auswählen</strong><small>Gemeinsam bearbeiten oder löschen</small></span></button>
+        <button data-more="view"><span data-icon="${state.view === 'list' ? 'grid' : 'list'}"></span><span><strong>${state.view === 'list' ? 'Als Karten zeigen' : 'Als Liste zeigen'}</strong><small>Ansicht wechseln</small></span></button>
+        <button data-more="settings"><span data-icon="gear"></span><span><strong>Einstellungen</strong><small>Verbindung, Last.fm</small></span></button>
+        <button data-more="help"><span data-icon="help"></span><span><strong>Kurzanleitung</strong><small>So funktioniert das Plattenregal</small></span></button>
+      </div>
+      <div class="modal-foot"><button class="btn btn-ghost" data-close>Schließen</button></div>`, { size: 'narrow', label: 'Mehr' });
+    m.querySelectorAll('[data-more]').forEach((b) => (b.onclick = () => {
+      const k = b.dataset.more;
+      PR.closeModal();
+      if (k === 'stats') PR.openStats();
+      else if (k === 'select') PR.setSelecting(true);
+      else if (k === 'view') { state.view = state.view === 'list' ? 'cards' : 'list'; refresh(); }
+      else if (k === 'settings') PR.openSettings();
+      else if (k === 'help') PR.openHelp();
+    }));
+  };
 
   /* ---------- Filter-Blatt auf kleinen Bildschirmen ---------- */
   PR.toggleFilters = function (open) {
@@ -903,6 +949,7 @@
     refresh();
     if (s.problem) PR.toast(s.problem, { duration: 12000 });
     setTimeout(() => PR.startCoverSearch && PR.startCoverSearch(), 2500);
+    setTimeout(() => PR.startTracklistLoad && PR.startTracklistLoad(), 20000);
     let welcomed = false;
     try { welcomed = localStorage.getItem('plattenregal.welcomed') === '1'; } catch {}
     if (!welcomed) {

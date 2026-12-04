@@ -16,7 +16,7 @@
   const jsonp = env.jsonp || fetchJson;       // für Deezer im Browser
   const COUNTRY = 'DE';
   const MATCH_VERSION = 2;
-  const FACTS_VERSION = 1;
+  const FACTS_VERSION = 2; // 2: mit Titelliste
   const FAME_VERSION = 1;
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -407,29 +407,45 @@
 
   /* ---------------- Album in Zahlen ---------------- */
 
-  /** Erstveröffentlichung, Label, Anzahl Ausgaben, Platz in der Diskografie (MusicBrainz). */
-  async function albumFacts(rec) {
-    const g = rec.mbid ? await mbGet(`https://musicbrainz.org/ws/2/release-group/${rec.mbid}?inc=artist-credits&fmt=json`).catch(() => null)
-      : await mbFindGroup(rec.artist, rec.album, rec.year);
+  /**
+   * Erstveröffentlichung, Label, Anzahl Ausgaben, Platz in der Diskografie und Titelliste (MusicBrainz).
+   * bg = im Hintergrund (Anfragen, auf die jemand wartet, gehen vor).
+   */
+  async function albumFacts(rec, bg) {
+    const g = rec.mbid ? await mbGet(`https://musicbrainz.org/ws/2/release-group/${rec.mbid}?inc=artist-credits&fmt=json`, bg).catch(() => null)
+      : await mbFindGroup(rec.artist, rec.album, rec.year, bg);
     const out = { v: FACTS_VERSION, fetchedAt: new Date().toISOString() };
     if (!g) return Object.assign(out, { none: true });
     out.mbid = g.id;
     out.firstDate = g['first-release-date'] || '';
     const sec = g['secondary-types'] || [];
     out.kind = sec.includes('Live') ? 'Live-Album' : sec.includes('Compilation') ? 'Zusammenstellung' : g['primary-type'] === 'EP' ? 'EP' : g['primary-type'] === 'Single' ? 'Single' : 'Studioalbum';
+    let firstRelease = null;
     try {
-      const rels = await mbGet(`https://musicbrainz.org/ws/2/release?release-group=${g.id}&inc=labels+media&limit=100&fmt=json`);
-      out.releaseCount = rels['release-count'] || (rels.releases || []).length;
-      const sorted = (rels.releases || []).filter((r) => r.date).sort((a, b) => a.date.localeCompare(b.date));
-      const first = sorted[0] || (rels.releases || [])[0];
+      const rels = await mbGet(`https://musicbrainz.org/ws/2/release?release-group=${g.id}&inc=labels+media&limit=100&fmt=json`, bg);
+      const all = rels.releases || [];
+      out.releaseCount = rels['release-count'] || all.length;
+      const sorted = all.filter((r) => r.date).sort((a, b) => a.date.localeCompare(b.date));
+      const first = sorted[0] || all[0];
       const label = first && (first['label-info'] || []).map((l) => l.label && l.label.name).find(Boolean);
-      if (label && !/no label|\[no label\]/i.test(label)) out.label = label;
-      out.vinylCount = (rels.releases || []).filter((r) => (r.media || []).some((m) => /vinyl/i.test(m.format || ''))).length;
+      if (label && !/no label|[no label]/i.test(label)) out.label = label;
+      out.vinylCount = all.filter((r) => (r.media || []).some((m) => /vinyl/i.test(m.format || ''))).length;
+      // Für die Titelliste: früheste offizielle Ausgabe (am liebsten Vinyl)
+      const official = sorted.filter((r) => !r.status || r.status === 'Official');
+      firstRelease = official.find((r) => (r.media || []).some((m) => /vinyl/i.test(m.format || ''))) || official[0] || first;
+    } catch {}
+    try {
+      if (firstRelease) {
+        const rel = await mbGet(`https://musicbrainz.org/ws/2/release/${firstRelease.id}?inc=recordings&fmt=json`, bg);
+        const list = [];
+        (rel.media || []).forEach((m, di) => (m.tracks || []).forEach((t) => list.push([t.title || (t.recording && t.recording.title) || '', t.length || (t.recording && t.recording.length) || 0, di + 1])));
+        if (list.length) out.tracklist = list.slice(0, 120);
+      }
     } catch {}
     try {
       const artistId = ((g['artist-credit'] || [])[0] || {}).artist?.id;
       if (artistId && out.kind === 'Studioalbum') {
-        const list = await mbGet(`https://musicbrainz.org/ws/2/release-group?artist=${artistId}&type=album&limit=100&fmt=json`);
+        const list = await mbGet(`https://musicbrainz.org/ws/2/release-group?artist=${artistId}&type=album&limit=100&fmt=json`, bg);
         const studio = (list['release-groups'] || [])
           .filter((x) => x['primary-type'] === 'Album' && !(x['secondary-types'] || []).length && x['first-release-date'])
           .sort((a, b) => a['first-release-date'].localeCompare(b['first-release-date']));

@@ -83,4 +83,47 @@
   };
 
   PR.stopCoverSearch = function () { stopRequested = true; };
+
+  /* ---------- Titellisten (für die Liedersuche) im Hintergrund laden ---------- */
+  let tlRunning = false;
+  const needsTracklist = (r) => {
+    const f = r.facts;
+    if (!f) return true;
+    if (f.none) return !f.fetchedAt || Date.now() - Date.parse(f.fetchedAt) > 60 * 864e5;
+    return (f.v || 0) < 2;
+  };
+  function tlStatus(text) {
+    const el = $('#tracks-status');
+    if (!el) return;
+    el.hidden = !text;
+    el.innerHTML = text || '';
+  }
+  PR.startTracklistLoad = async function () {
+    if (api.platform === 'web' || tlRunning) return;
+    const queue = PR.shelfOrder().concat(PR.wishes()).filter(needsTracklist).map((r) => r.id);
+    if (!queue.length) return;
+    tlRunning = true;
+    let done = 0, failures = 0;
+    for (const id of queue) {
+      const r = PR.byId(id);
+      if (!r || !needsTracklist(r)) { done++; continue; }
+      tlStatus(`<span class="spinner"></span><span>Titellisten für die Liedersuche … ${done} von ${queue.length}</span>`);
+      const key = L.artistKey(r.artist) + '|' + L.albumKey(r.album);
+      try {
+        const facts = await api.albumFacts({ artist: r.artist, album: r.album, year: r.year, edition: r.edition, mbid: (r.facts && r.facts.mbid) || (r.cover && r.cover.mbid) || undefined }, true);
+        failures = 0;
+        const now = PR.byId(id);
+        if (now && L.artistKey(now.artist) + '|' + L.albumKey(now.album) === key) {
+          PR.updateRecord(id, { facts: Object.assign({}, facts, { tracks: now.facts && now.facts.tracks }) }, true);
+        }
+      } catch {
+        if (++failures >= 3) { tlStatus('<span>Titellisten pausiert – keine Verbindung.</span>'); tlRunning = false; setTimeout(() => PR.startTracklistLoad(), 5 * 60 * 1000); return; }
+        await new Promise((s) => setTimeout(s, 4000));
+      }
+      done++;
+    }
+    tlRunning = false;
+    tlStatus('<span>✓ Alle Titellisten geladen – Lieder lassen sich jetzt suchen.</span>');
+    setTimeout(() => tlStatus(''), 10000);
+  };
 })();

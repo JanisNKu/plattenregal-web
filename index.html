@@ -29,7 +29,7 @@
     </div>
     <label class="search">
       <span class="search-icon" data-icon="search" aria-hidden="true"></span>
-      <input id="search" type="search" placeholder="Suchen nach Interpret, Album, Jahr oder Stil …" autocomplete="off" spellcheck="false" aria-label="Suchen">
+      <input id="search" type="search" placeholder="Interpret, Album, Lied, Jahr oder Stil …" autocomplete="off" spellcheck="false" aria-label="Suchen">
       <button class="search-clear" id="search-clear" title="Suche leeren" aria-label="Suche leeren" hidden>×</button>
     </label>
     <div class="top-actions">
@@ -82,6 +82,7 @@
       </div>
 
       <p class="cover-status" id="cover-status" hidden></p>
+      <p class="cover-status" id="tracks-status" hidden></p>
     </aside>
 
     <main class="main">
@@ -131,6 +132,14 @@
   <div class="modal-backdrop" id="modal-backdrop" hidden>
     <div class="modal" id="modal" role="dialog" aria-modal="true"></div>
   </div>
+
+  <nav class="tabbar" id="tabbar" aria-label="Navigation">
+    <button class="tab" data-tab="regal" aria-pressed="true"><span data-icon="shelf"></span><span>Regal</span></button>
+    <button class="tab" data-tab="wunsch" aria-pressed="false"><span data-icon="gift"></span><span>Wünsche</span></button>
+    <button class="tab tab-main" data-tab="random"><span data-icon="dice"></span><span>Zufall</span></button>
+    <button class="tab" data-tab="add"><span data-icon="plus"></span><span>Neu</span></button>
+    <button class="tab" data-tab="more"><span data-icon="dots"></span><span>Mehr</span></button>
+  </nav>
 
   <div class="selbar" id="selbar" hidden>
     <span id="sel-count"></span>

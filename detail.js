@@ -13,6 +13,7 @@
   let loadToken = 0;
   let tracks = [];
   let playingIdx = -1;
+  let currentSong = null;
 
   PR.drawerOpen = () => drawer.classList.contains('open');
 
@@ -21,6 +22,7 @@
     if (!r) return;
     stopAudio();
     currentId = id;
+    currentSong = opts.song || null;
     drawer.innerHTML = `
       <div class="drawer-scroll">
         <div id="d-info"></div>
@@ -53,7 +55,7 @@
     requestAnimationFrame(() => drawer.classList.add('open'));
     drawer.querySelector('.drawer-scroll').scrollTop = 0;
     loadListening(r, opts.autoplay);
-    PR.albumInfo.open(r);
+    PR.albumInfo.open(r, currentSong);
   };
 
   PR.closeDetail = function () {
@@ -66,6 +68,28 @@
     PR.albumInfo.close();
   };
   backdrop.addEventListener('click', () => PR.closeDetail());
+
+  // iPhone: nach rechts wischen schließt die Platte (wie „Zurück“ in iPhone-Apps)
+  let sx = 0, sy = 0, dx = 0, swiping = false;
+  drawer.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || window.innerWidth > 760) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; swiping = sx < 60 || false;
+    swiping = true;
+  }, { passive: true });
+  drawer.addEventListener('touchmove', (e) => {
+    if (!swiping) return;
+    dx = e.touches[0].clientX - sx;
+    const dy = e.touches[0].clientY - sy;
+    if (Math.abs(dy) > Math.abs(dx) || dx < 0) { if (Math.abs(dy) > 12) { swiping = false; drawer.style.transform = ''; } return; }
+    if (dx > 12) { drawer.style.transition = 'none'; drawer.style.transform = `translateX(${dx}px)`; }
+  }, { passive: true });
+  drawer.addEventListener('touchend', () => {
+    if (!swiping) return;
+    swiping = false;
+    drawer.style.transition = '';
+    drawer.style.transform = '';
+    if (dx > 90) PR.closeDetail();
+  });
 
   PR.onCoverFound = function (id) {
     if (id !== currentId || !PR.drawerOpen()) return;
@@ -97,6 +121,10 @@
     else if (after) shelfText += ` – ganz am Anfang, vor ${neighbour(after)}`;
 
     $('#d-info').innerHTML = `
+      <div class="d-topbar">
+        <button class="d-back" id="d-back" aria-label="Zurück zur Übersicht"><span aria-hidden="true">‹</span> Zurück</button>
+        <button class="d-favbtn ${r.favorite ? 'on' : ''}" id="d-fav2" aria-pressed="${!!r.favorite}">${r.favorite ? PR.icons.heartFill : PR.icons.heart}<span>${r.favorite ? 'Liebling' : 'Als Liebling'}</span></button>
+      </div>
       <div class="sleeve" style="--g:${color}">
         <div class="sleeve-top">
           <span class="sleeve-year">${r.year || 'Jahr unbekannt'}</span>
@@ -156,6 +184,8 @@
       </div>`;
     PR.fillIcons($('#d-info'));
     $('#d-close').onclick = () => PR.closeDetail();
+    $('#d-back').onclick = () => PR.closeDetail();
+    $('#d-fav2').onclick = () => $('#d-fav').click();
     $('#d-fav').onclick = () => {
       const fav = PR.toggleFavorite(r.id);
       PR.toast(fav ? 'Als Liebling markiert.' : 'Kein Liebling mehr.');
@@ -342,6 +372,12 @@
     html += `<button class="link-btn" id="d-other">Falsches Album? Richtiges auswählen</button>`;
     $('#d-tracks').innerHTML = html;
     PR.fillIcons($('#d-tracks'));
+    // Über die Liedersuche gekommen? Dann das Lied hervorheben
+    if (currentSong) {
+      const i = tracks.findIndex((t) => L.matchSong([t.title], currentSong));
+      const row = i >= 0 && drawer.querySelector(`.track[data-i="${i}"]`);
+      if (row) row.classList.add('song-hit');
+    }
     $('#d-tracks').querySelectorAll('[data-play]').forEach((b) => (b.onclick = () => {
       const i = parseInt(b.dataset.play, 10);
       if (i === playingIdx && !audio.paused) pauseAudio(); else playTrack(i);
