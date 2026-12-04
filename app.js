@@ -332,8 +332,9 @@
     let u = r.cover.url;
     if (size && r.cover.source === 'apple') u = u.replace(/\/\d+x\d+bb\.jpg$/, '/' + size + 'x' + size + 'bb.jpg');
     if (size && size <= 250 && r.cover.source === 'caa') u = u.replace(/front-500$/, 'front-250');
-    // Im Browser (iPhone) direkt laden, am Computer über den lokalen Zwischenspeicher
-    return api.platform === 'web' ? u : 'cover://img/?u=' + encodeURIComponent(u);
+    // Im Browser (iPhone) über das schnelle Bild-Netz, am Computer über den lokalen Zwischenspeicher
+    if (api.platform === 'web') return L.coverProxy(u, size && size <= 250 ? 160 : 500);
+    return 'cover://img/?u=' + encodeURIComponent(u);
   };
 
   /** Bildadresse für beliebige Cover-URLs (Computer: lokaler Zwischenspeicher, iPhone: direkt). */
@@ -342,7 +343,8 @@
   PR.artHtml = artHtml;
   function artHtml(r, size) {
     const src = PR.coverSrc(r, size);
-    return `<div class="fallback"><p class="fb-title">${esc(r.album)}</p><p class="fb-artist">${esc(r.artist)}</p></div>${src ? `<img src="${src}" loading="lazy" decoding="async" alt="">` : ''}`;
+    const orig = api.platform === 'web' && src && r.cover.url !== src ? ` data-orig="${esc(r.cover.url)}"` : '';
+    return `<div class="fallback"><p class="fb-title">${esc(r.album)}</p><p class="fb-artist">${esc(r.artist)}</p></div>${src ? `<img src="${src}"${orig} loading="lazy" decoding="async" alt="">` : ''}`;
   }
 
   PR.starsHtml = function (n, cls) {
@@ -408,7 +410,13 @@
 
   // Geladene Cover sanft einblenden, fehlerhafte entfernen
   document.addEventListener('load', (e) => { if (e.target.tagName === 'IMG') e.target.classList.add('loaded'); }, true);
-  document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG' && e.target.src.startsWith('cover:')) e.target.remove(); }, true);
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (img.tagName !== 'IMG') return;
+    // Bild-Netz nicht erreichbar → direkt beim Cover-Archiv laden
+    if (img.dataset.orig) { const o = img.dataset.orig; delete img.dataset.orig; img.src = o; return; }
+    if (img.src.startsWith('cover:')) img.remove();
+  }, true);
 
   function renderGrid(list) {
     const grid = $('#grid');

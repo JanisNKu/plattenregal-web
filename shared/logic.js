@@ -232,6 +232,18 @@
     return { artist: mine[0].artist, genre: count('genre'), style: count('style'), shelf: count('shelf'), count: mine.length, records: mine };
   }
 
+  /* ---------------- Schnelle Cover (iPhone) ---------------- */
+
+  /**
+   * Das Cover-Archiv (coverartarchive.org → archive.org) braucht pro Bild rund 2 Sekunden.
+   * Über das Bild-Netz wsrv.nl kommt dasselbe Bild verkleinert in unter 0,1 s.
+   * Feste Parameter-Reihenfolge, damit jedes Cover genau eine Adresse hat (vorgewärmt, im Netz zwischengespeichert).
+   */
+  function coverProxy(url, width) {
+    if (!/^https:\/\/coverartarchive\.org\//.test(String(url || ''))) return url;
+    return 'https://wsrv.nl/?url=' + encodeURIComponent(url) + '&w=' + (width || 500) + '&we&output=webp&q=82';
+  }
+
   /* ---------------- Zusammenführen (zwei Rechner, Cloud-Ordner) ---------------- */
 
   function mergeDocs(local, remote) {
@@ -259,6 +271,6 @@
     normalize, artistKey, albumKey, artistSortKey, levenshtein, similarity,
     buildSearchIndex, matchQuery, matchSong, tokenize,
     guessEdition, decadeOf, decadeLabel,
-    findDuplicates, duplicateIds, artistProfile, mergeDocs
+    findDuplicates, duplicateIds, artistProfile, mergeDocs, coverProxy
   };
 });
