@@ -47,7 +47,7 @@
         <section class="settings-section" id="st-services">
           <h3>Musikdienste</h3>
           <p>Hörer- und Abspielzahlen kommen von Last.fm. Dafür braucht es einen kostenlosen API-Schlüssel: bei Last.fm anmelden, <button class="link-btn" id="st-lastfm-link">API-Konto anlegen</button> (Name z. B. „Plattenregal“, sonst nichts nötig) und den „API key“ hier einfügen. Er gilt dann auch auf dem iPhone.</p>
-          <div class="manual-code"><input id="st-lastfm" placeholder="Last.fm API key (32 Zeichen)" autocomplete="off" spellcheck="false" value=""><button class="btn btn-soft btn-sm" id="st-lastfm-save">Speichern</button></div>
+          <div class="manual-code"><input id="st-lastfm" placeholder="Last.fm API key (32 Zeichen)" autocomplete="off" spellcheck="false" value=""><button type="button" class="btn btn-soft btn-sm" data-paste="#st-lastfm" data-paste-then="#st-lastfm-save"><span data-icon="paste"></span>Einfügen</button><button class="btn btn-soft btn-sm" id="st-lastfm-save">Speichern</button></div>
           <p class="hint" id="st-lastfm-state" style="margin-top:6px"></p>
         </section>
         <section class="settings-section desktop-only">

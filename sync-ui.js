@@ -47,11 +47,12 @@
         <li>Der Schlüssel erscheint einmalig (beginnt mit <code>github_pat_</code>): auf das <b>Kopier-Symbol</b> daneben klicken.</li>
         <li>Hier einfügen und <b>Verbinden</b> klicken:</li>
       </ol>
-      <div class="manual-code"><input id="sy-token" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false"><button class="btn btn-primary btn-sm" id="sy-connect">Verbinden</button></div>
+      <div class="manual-code"><input id="sy-token" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false"><button type="button" class="btn btn-soft btn-sm" data-paste="#sy-token" data-paste-then="#sy-connect"><span data-icon="paste"></span>Einfügen</button><button class="btn btn-primary btn-sm" id="sy-connect">Verbinden</button></div>
+      <p class="hint" style="margin-top:6px">Tipp: Schlüssel bei GitHub kopieren, dann einfach auf <b>Einfügen</b> klicken – die Verbindung startet von selbst.</p>
       <p class="listen-status" id="sy-state" hidden></p>
       <details class="sy-more"><summary>Weiterer Computer mit Verbindungscode</summary>
         <p class="muted small">Auf dem ersten Computer unter „iPhone &amp; Abgleich“ den Verbindungscode kopieren und hier einfügen.</p>
-        <div class="manual-code"><input id="sy-code" placeholder="PRV1.…" autocomplete="off" spellcheck="false"><button class="btn btn-soft btn-sm" id="sy-code-go">Verbinden</button></div>
+        <div class="manual-code"><input id="sy-code" placeholder="PRV1.…" autocomplete="off" spellcheck="false"><button type="button" class="btn btn-soft btn-sm" data-paste="#sy-code" data-paste-then="#sy-code-go"><span data-icon="paste"></span>Einfügen</button><button class="btn btn-soft btn-sm" id="sy-code-go">Verbinden</button></div>
       </details>`;
     PR.fillIcons(box);
     $('#sy-token-link', box).onclick = () => api.openExternal(TOKEN_URL);
@@ -59,6 +60,7 @@
     const run = async (fn) => {
       stateEl.hidden = false;
       stateEl.innerHTML = '<span class="spinner"></span>Verbindung wird eingerichtet und die Sammlung verschlüsselt hochgeladen …';
+      PR.fillIcons(box);
       try {
         await fn();
         PR.toast('Abgleich eingerichtet.');
@@ -97,7 +99,7 @@
           <button class="btn btn-ghost btn-sm" id="sy-newtoken">GitHub-Zugangsschlüssel erneuern</button>
           <button class="btn btn-ghost btn-sm" id="sy-off">Abgleich beenden</button>
         </div>
-        <div class="manual-code" id="sy-token-row" hidden style="margin-top:10px"><input id="sy-token2" type="password" placeholder="neuer github_pat_…" autocomplete="off"><button class="btn btn-soft btn-sm" id="sy-token-save">Speichern</button></div>
+        <div class="manual-code" id="sy-token-row" hidden style="margin-top:10px"><input id="sy-token2" type="password" placeholder="neuer github_pat_…" autocomplete="off"><button type="button" class="btn btn-soft btn-sm" data-paste="#sy-token2" data-paste-then="#sy-token-save"><span data-icon="paste"></span>Einfügen</button><button class="btn btn-soft btn-sm" id="sy-token-save">Speichern</button></div>
         <p class="muted small">Gespeichert wird verschlüsselt im privaten Repo ${esc(st.owner)}/${esc(st.repo)} (Zweig „daten“). Die iPhone-Seite: ${esc(st.owner.toLowerCase())}.github.io/${esc(st.webRepo)}</p>
       </details>`;
     PR.fillIcons(box);

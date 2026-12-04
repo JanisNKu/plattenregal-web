@@ -35,6 +35,7 @@
     gift: S('<rect x="3.5" y="8" width="17" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12M12 8c-1.5-3-5-4-5-1.5S10 8 12 8zM12 8c1.5-3 5-4 5-1.5S14 8 12 8z"/>'),
     user: S('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
     camera: S('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'),
+    paste: S('<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M9 10h6M9 14h6"/>'),
     restore: S('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>')
   };
 
@@ -154,6 +155,28 @@
       m.querySelector('[data-yes]').onclick = () => { answered = true; PR.closeModal(); resolve(true); };
     });
   };
+
+  /* ---------- Einfügen aus der Zwischenablage ---------- */
+  PR.readClipboard = async function () {
+    const api = window.plattenregal;
+    if (api && api.readClipboard) return api.readClipboard();
+    return navigator.clipboard.readText();
+  };
+  // Knopf mit data-paste="#feld" füllt das Feld; data-paste-then="#knopf" klickt danach weiter
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-paste]');
+    if (!b) return;
+    e.preventDefault();
+    const input = document.querySelector(b.dataset.paste);
+    if (!input) return;
+    let text = '';
+    try { text = String(await PR.readClipboard() || '').trim(); } catch { text = ''; }
+    if (!text) { PR.toast('In der Zwischenablage ist nichts zum Einfügen – erst kopieren.', { error: true }); input.focus(); return; }
+    input.value = text;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const then = b.dataset.pasteThen && document.querySelector(b.dataset.pasteThen);
+    if (then) then.click(); else { input.focus(); PR.toast('Eingefügt.'); }
+  });
 
   PR.fillIcons();
 })();

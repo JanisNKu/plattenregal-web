@@ -109,7 +109,7 @@
           <button class="btn btn-lamp" id="lk-scan">QR-Code vom Computer scannen</button>
           <div class="scanner lock-scanner" hidden><video id="lk-video" playsinline muted></video><div class="frame lock-frame"></div></div>
           <p class="muted small">Am Computer: Plattenregal → Zahnrad → „iPhone &amp; Abgleich“. Oder den Link hier einfügen:</p>
-          <div class="manual-code"><input id="lk-code" placeholder="Link oder Schlüssel" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn btn-soft btn-sm" id="lk-go">Öffnen</button></div>
+          <div class="manual-code"><input id="lk-code" placeholder="Link oder Schlüssel" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn btn-soft btn-sm" id="lk-paste">Einfügen</button><button class="btn btn-soft btn-sm" id="lk-go">Öffnen</button></div>
         </div>`;
       document.body.appendChild(el);
       let reader = null, stream = null;
@@ -122,6 +122,9 @@
         resolve(k);
       };
       el.querySelector('#lk-go').onclick = () => accept(el.querySelector('#lk-code').value);
+      el.querySelector('#lk-paste').onclick = async () => {
+        try { const t = await navigator.clipboard.readText(); el.querySelector('#lk-code').value = t; accept(t); } catch { el.querySelector('#lk-code').focus(); }
+      };
       const onHash = () => { if (keyFromText(location.hash)) { window.removeEventListener('hashchange', onHash); accept(location.hash); } };
       window.addEventListener('hashchange', onHash);
       el.querySelector('#lk-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') accept(e.target.value); });
