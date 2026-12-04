@@ -1,0 +1,86 @@
+/* Originalcover im Hintergrund suchen – eine Platte nach der anderen, ohne zu stören. */
+(function () {
+  'use strict';
+  const PR = window.PR;
+  const L = window.VinylLogic;
+  const api = window.plattenregal;
+  const { $ } = PR;
+
+  const RETRY_DAYS = 30;
+  let running = false;
+  let stopRequested = false;
+  let done = 0;
+  let total = 0;
+
+  function needsCover(r) {
+    if (!r.cover) return true;
+    if (r.cover.url) return false;
+    if (r.cover.none) return !r.cover.checkedAt || Date.now() - Date.parse(r.cover.checkedAt) > RETRY_DAYS * 864e5;
+    return true;
+  }
+
+  PR.coverStats = function () {
+    const recs = PR.records();
+    return { total: recs.length, withCover: recs.filter((r) => r.cover && r.cover.url).length, missing: recs.filter((r) => r.cover && r.cover.none).length };
+  };
+
+  function status(text) {
+    const el = $('#cover-status');
+    if (!el) return;
+    el.hidden = !text;
+    el.innerHTML = text || '';
+  }
+
+  PR.startCoverSearch = async function (force) {
+    // Auf dem iPhone sucht der Computer die Cover; dort nur beim Öffnen einer Platte
+    if (api.platform === 'web') return;
+    if (force) {
+      for (const r of PR.records()) if (r.cover && r.cover.none) delete r.cover;
+    }
+    if (running) return;
+    // Zuerst die gerade angezeigten Platten, dann der Rest
+    const order = (PR.state.current || []).concat(PR.shelfOrder(), PR.wishes());
+    const queue = Array.from(new Set(order.filter(needsCover).map((r) => r.id)));
+    if (!queue.length) return;
+    running = true;
+    stopRequested = false;
+    done = 0;
+    total = queue.length;
+    let failures = 0;
+    for (const id of queue) {
+      if (stopRequested) break;
+      const r = PR.byId(id);
+      if (!r || !needsCover(r)) { done++; continue; }
+      status(`<span class="spinner"></span><span>Cover werden gesucht … ${done} von ${total}</span>`);
+      const key = L.artistKey(r.artist) + '|' + L.albumKey(r.album);
+      try {
+        const res = await api.findCover({ artist: r.artist, album: r.album, year: r.year, edition: r.edition });
+        failures = 0;
+        const now = PR.byId(id);
+        // Wurde die Platte inzwischen geändert oder gelöscht? Dann Ergebnis verwerfen.
+        if (!now || L.artistKey(now.artist) + '|' + L.albumKey(now.album) !== key || (now.cover && now.cover.url)) { done++; continue; }
+        const patch = { cover: res.cover || { none: true, checkedAt: new Date().toISOString() } };
+        if (res.apple && (!now.apple || !now.apple.manual)) patch.apple = res.apple;
+        PR.updateRecord(id, patch, true);
+        PR.updateCardCover(id);
+        if (PR.onCoverFound) PR.onCoverFound(id);
+      } catch (e) {
+        failures++;
+        if (failures >= 3) {
+          status('<span>Cover-Suche pausiert – keine Internetverbindung.</span>');
+          setTimeout(() => { running = false; PR.startCoverSearch(); }, 5 * 60 * 1000);
+          return;
+        }
+        await new Promise((s) => setTimeout(s, 4000));
+        continue;
+      }
+      done++;
+    }
+    running = false;
+    const st = PR.coverStats();
+    status(st.withCover < st.total ? `<span>Cover für ${st.withCover} von ${st.total} Platten gefunden.</span>` : '');
+    setTimeout(() => { if (!running) status(''); }, 8000);
+  };
+
+  PR.stopCoverSearch = function () { stopRequested = true; };
+})();

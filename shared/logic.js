@@ -1,0 +1,240 @@
+/*
+ * Gemeinsame Logik für Hauptprozess und Oberfläche:
+ * Normalisierung, unscharfe Suche, Ausgabe-Erkennung, Dubletten, Zusammenführen.
+ * Funktioniert als CommonJS-Modul (Node) und im Browser (window.VinylLogic).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.VinylLogic = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const EDITIONS = ['Studioalbum', 'Best-of', 'Live', 'Box', 'Single/EP', 'Sampler'];
+  const STATUS = ['Erfasst', 'Prüfen'];
+
+  const SPECIAL = { 'ß': 'ss', 'ø': 'o', 'Ø': 'o', 'æ': 'ae', 'Æ': 'ae', 'œ': 'oe', 'Œ': 'oe', 'ł': 'l', 'đ': 'd', 'ð': 'd', 'þ': 'th', '×': 'x' };
+
+  /** Kleinbuchstaben, ohne Akzente und Satzzeichen, einfache Leerzeichen. */
+  function normalize(value) {
+    if (value === null || value === undefined) return '';
+    let s = String(value).replace(/[ßøØæÆœŒłđðþ×]/g, (c) => SPECIAL[c] || c);
+    s = s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    s = s.replace(/&/g, ' and ').replace(/['’`´]/g, '');
+    s = s.replace(/[^a-z0-9]+/g, ' ').trim();
+    return s;
+  }
+
+  function stripArticle(n) {
+    return n.replace(/^(the|a) /, '');
+  }
+
+  /** Schlüssel für den Interpreten (für Vergleich, ohne "The"). */
+  function artistKey(artist) {
+    return stripArticle(normalize(artist)).replace(/\b(und|and)\b/g, 'and');
+  }
+
+  /** Schlüssel für das Album, ohne Zusätze wie (Remastered) oder Deluxe. */
+  function albumKey(album) {
+    let s = String(album || '').replace(/\s*[\(\[][^\)\]]*(remaster|deluxe|edition|anniversary|expanded|version|reissue|bonus)[^\)\]]*[\)\]]/gi, '');
+    s = s.replace(/\s+-\s+(single|ep)$/i, '');
+    return stripArticle(normalize(s)).replace(/\b(und|and)\b/g, 'and');
+  }
+
+  /** Sortierschlüssel für Interpreten: "The Cure" steht bei C. */
+  function artistSortKey(artist) {
+    return stripArticle(normalize(artist));
+  }
+
+  function levenshtein(a, b, max) {
+    if (a === b) return 0;
+    const la = a.length, lb = b.length;
+    if (Math.abs(la - lb) > (max === undefined ? Infinity : max)) return (max || 0) + 1;
+    if (!la) return lb;
+    if (!lb) return la;
+    let prev = new Array(lb + 1), cur = new Array(lb + 1), prev2 = null;
+    for (let j = 0; j <= lb; j++) prev[j] = j;
+    for (let i = 1; i <= la; i++) {
+      cur[0] = i;
+      let rowMin = cur[0];
+      for (let j = 1; j <= lb; j++) {
+        const cost = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1;
+        let v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+        // Vertauschte Buchstaben ("Beatels") zählen als ein Fehler
+        if (prev2 && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, prev2[j - 2] + 1);
+        cur[j] = v;
+        if (v < rowMin) rowMin = v;
+      }
+      if (max !== undefined && rowMin > max) return max + 1;
+      prev2 = prev.slice();
+      const t = prev; prev = cur; cur = t;
+    }
+    return prev[lb];
+  }
+
+  function similarity(a, b) {
+    if (!a && !b) return 1;
+    const d = levenshtein(a, b);
+    return 1 - d / Math.max(a.length, b.length, 1);
+  }
+
+  /* ---------------- Unscharfe Suche ---------------- */
+
+  function buildSearchIndex(record) {
+    const parts = [record.artist, record.album, record.year, record.style, record.genre, record.notes, record.shelf, record.edition];
+    const fields = parts.filter((p) => p !== null && p !== undefined && p !== '').map((p) => normalize(p));
+    const text = fields.join(' | ');
+    // „acdc“ findet „AC/DC“ – aber nur innerhalb eines Feldes, nicht über Feldgrenzen hinweg
+    const compact = fields.map((x) => x.replace(/ /g, '')).join('|');
+    return { text, compact, words: Array.from(new Set(fields.join(' ').split(' '))).filter(Boolean) };
+  }
+
+  function tokenTolerance(token) {
+    if (/^\d+$/.test(token)) return 0; // Jahreszahlen genau
+    if (token.length >= 8) return 2;
+    if (token.length >= 4) return 1;
+    return 0;
+  }
+
+  /** Liefert 0 (kein Treffer) oder eine Punktzahl > 0. */
+  function matchQuery(index, query) {
+    const tokens = Array.isArray(query) ? query : normalize(query).split(' ').filter(Boolean);
+    if (!tokens.length) return 1;
+    // „r.e.m.“ / „ac dc“: zusammengeschrieben in einem Feld gefunden?
+    if (tokens.length > 1 && tokens.some((t) => t.length === 1)) {
+      const joined = tokens.join('');
+      if (index.compact.split('|').some((f) => f === joined)) return tokens.length * 3;
+    }
+    let score = 0;
+    for (const token of tokens) {
+      // Einzelne Buchstaben nur als ganzes Wort (sonst passt fast alles)
+      if (token.length === 1) {
+        if (index.words.includes(token)) { score += 3; continue; }
+        return 0;
+      }
+      if (index.text.includes(token) || index.compact.includes(token)) {
+        score += index.words.includes(token) ? 3 : 2;
+        continue;
+      }
+      const tol = tokenTolerance(token);
+      if (!tol) return 0;
+      let found = false;
+      for (const w of index.words) {
+        if (w.length < 3) continue;
+        if (levenshtein(token, w, tol) <= tol) { found = true; break; }
+        // Beim Tippen: Anfang eines längeren Wortes
+        if (w.length > token.length && levenshtein(token, w.slice(0, token.length), tol) <= tol) { found = true; break; }
+      }
+      if (!found) return 0;
+      score += 1;
+    }
+    return score;
+  }
+
+  function tokenize(query) {
+    return normalize(query).split(' ').filter(Boolean);
+  }
+
+  /* ---------------- Ausgabe erkennen ---------------- */
+
+  function guessEdition(album, notes, artist) {
+    const a = normalize(album);
+    const n = normalize(notes);
+    const both = (n + ' ' + a).trim();
+    const who = normalize(artist);
+    if (/\b(diverse|various|verschiedene|va)\b/.test(who) || /\b(sampler|compilation)\b/.test(both)) return 'Sampler';
+    if (/\b(box|boxset|box set|anthology archives|complete recordings|complete studio)\b/.test(both)) return 'Box';
+    if (/\b(single|maxi|ep|7 inch|12 inch)\b/.test(n) || /\b(single|maxi single|ep)$/.test(a)) return 'Single/EP';
+    if (/\b(live|unplugged|en directo|bbc|royal albert hall|broadcast|in concert|koln concert|live at)\b/.test(both)) return 'Live';
+    if (/\b(best of|greatest|hits|collection|collected|anthology|(?<!\bthe )story|mania|very best|ultimate|essential|singles|retrospective|definitive|gold)\b/.test(both)) return 'Best-of';
+    if (/\b(live|best of|box|single|ep)\b/.test(n)) return guessEdition(n, '', '');
+    return 'Studioalbum';
+  }
+
+  function decadeOf(year) {
+    const y = parseInt(year, 10);
+    if (!y || y < 1900) return null;
+    return Math.floor(y / 10) * 10;
+  }
+
+  function decadeLabel(decade) {
+    if (decade === null || decade === undefined) return 'ohne Jahr';
+    if (decade < 2000) return String(decade).slice(2) + 'er';
+    return decade + 'er';
+  }
+
+  /* ---------------- Dubletten ---------------- */
+
+  /** Sucht mögliche Dubletten. Gibt [{record, exact}] zurück. */
+  function findDuplicates(records, artist, album, ignoreId) {
+    const ak = artistKey(artist), bk = albumKey(album);
+    if (!bk) return [];
+    const out = [];
+    for (const r of records) {
+      if (r.id === ignoreId) continue;
+      const rak = artistKey(r.artist), rbk = albumKey(r.album);
+      if (rak === ak && rbk === bk) { out.push({ record: r, exact: true }); continue; }
+      const albumSim = similarity(rbk, bk);
+      const artistSim = ak ? similarity(rak, ak) : 1;
+      if (albumSim >= 0.86 && artistSim >= 0.8) out.push({ record: r, exact: false });
+    }
+    return out;
+  }
+
+  /** Alle Gruppen möglicher Dubletten innerhalb der Sammlung. */
+  function duplicateIds(records) {
+    const ids = new Set();
+    const byKey = new Map();
+    for (const r of records) {
+      const k = artistKey(r.artist) + '|' + albumKey(r.album);
+      if (byKey.has(k)) { ids.add(r.id); ids.add(byKey.get(k).id); } else byKey.set(k, r);
+    }
+    return ids;
+  }
+
+  /** Bisherige Einordnung eines Interpreten (häufigstes Genre/Stil). */
+  function artistProfile(records, artist) {
+    const ak = artistKey(artist);
+    if (!ak) return null;
+    const mine = records.filter((r) => artistKey(r.artist) === ak);
+    if (!mine.length) return null;
+    const count = (field) => {
+      const m = new Map();
+      for (const r of mine) if (r[field]) m.set(r[field], (m.get(r[field]) || 0) + 1);
+      let best = null, n = 0;
+      for (const [k, v] of m) if (v > n) { best = k; n = v; }
+      return best;
+    };
+    return { artist: mine[0].artist, genre: count('genre'), style: count('style'), shelf: count('shelf'), count: mine.length, records: mine };
+  }
+
+  /* ---------------- Zusammenführen (zwei Rechner, Cloud-Ordner) ---------------- */
+
+  function mergeDocs(local, remote) {
+    const deleted = Object.assign({}, remote.deleted || {}, local.deleted || {});
+    for (const id of Object.keys(remote.deleted || {})) {
+      if ((remote.deleted[id] || '') > (deleted[id] || '')) deleted[id] = remote.deleted[id];
+    }
+    const map = new Map();
+    for (const r of remote.records || []) map.set(r.id, r);
+    for (const r of local.records || []) {
+      const other = map.get(r.id);
+      if (!other || (r.updatedAt || '') >= (other.updatedAt || '')) map.set(r.id, r);
+    }
+    const records = [];
+    for (const r of map.values()) {
+      const del = deleted[r.id];
+      if (del && del >= (r.updatedAt || '')) continue;
+      records.push(r);
+    }
+    return Object.assign({}, remote, local, { records, deleted });
+  }
+
+  return {
+    EDITIONS, STATUS,
+    normalize, artistKey, albumKey, artistSortKey, levenshtein, similarity,
+    buildSearchIndex, matchQuery, tokenize,
+    guessEdition, decadeOf, decadeLabel,
+    findDuplicates, duplicateIds, artistProfile, mergeDocs
+  };
+});

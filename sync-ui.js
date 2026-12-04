@@ -1,0 +1,156 @@
+/* Einstellungen „iPhone & Abgleich“ (Computer) bzw. „Verbindung“ (iPhone-Web-App). */
+(function () {
+  'use strict';
+  const PR = window.PR;
+  const api = window.plattenregal;
+  const { $, esc } = PR;
+  const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new';
+
+  function ago(iso) {
+    if (!iso) return 'noch nie';
+    const s = Math.round((Date.now() - Date.parse(iso)) / 1000);
+    if (s < 60) return 'gerade eben';
+    if (s < 3600) return `vor ${Math.round(s / 60)} Min.`;
+    if (s < 86400) return `vor ${Math.round(s / 3600)} Std.`;
+    return PR.formatDate(iso, true);
+  }
+
+  function qrSvg(text) {
+    if (!window.qrcode) return '';
+    const qr = window.qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+    return qr.createSvgTag({ cellSize: 6, margin: 3, scalable: true });
+  }
+
+  /** Abschnitt in den Einstellungen füllen. */
+  PR.renderSyncSection = async function (box) {
+    if (!box) return;
+    if (api.platform === 'web') return renderWeb(box);
+    let st;
+    try { st = await api.syncStatus(); } catch (e) { box.innerHTML = `<h3>iPhone &amp; Abgleich</h3><p>${esc(e.message)}</p>`; return; }
+    PR.state.sync = st;
+    if (!st.enabled) return renderSetup(box);
+    renderConnected(box, st);
+  };
+
+  function renderSetup(box) {
+    box.innerHTML = `
+      <h3>iPhone &amp; Abgleich</h3>
+      <p>Damit die Sammlung auch auf dem iPhone läuft, wird sie <strong>verschlüsselt</strong> bei GitHub abgelegt. Ohne den Schlüssel sieht dort niemand etwas. Das iPhone bekommt den Schlüssel einmalig per QR-Code – danach nie wieder ein Passwort.</p>
+      <ol class="steps">
+        <li><button class="link-btn" id="sy-token-link">Bei GitHub einen Zugangsschlüssel anlegen</button> (Konto, auf dem „plattenregal“ liegt):
+          <ul>
+            <li>Name: <em>Plattenregal</em> · Ablauf: möglichst lang (z. B. 1 Jahr)</li>
+            <li>„Repository access“ → <em>Only select repositories</em> → <b>plattenregal</b> und <b>plattenregal-web</b></li>
+            <li>„Permissions“ → „Repository permissions“ → <b>Contents: Read and write</b></li>
+            <li>„Generate token“ → Schlüssel kopieren</li>
+          </ul>
+        </li>
+        <li>Hier einfügen und verbinden:</li>
+      </ol>
+      <div class="manual-code"><input id="sy-token" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false"><button class="btn btn-primary btn-sm" id="sy-connect">Verbinden</button></div>
+      <p class="listen-status" id="sy-state" hidden></p>
+      <details class="sy-more"><summary>Weiterer Computer mit Verbindungscode</summary>
+        <p class="muted small">Auf dem ersten Computer unter „iPhone &amp; Abgleich“ den Verbindungscode kopieren und hier einfügen.</p>
+        <div class="manual-code"><input id="sy-code" placeholder="PRV1.…" autocomplete="off" spellcheck="false"><button class="btn btn-soft btn-sm" id="sy-code-go">Verbinden</button></div>
+      </details>`;
+    $('#sy-token-link', box).onclick = () => api.openExternal(TOKEN_URL);
+    const stateEl = $('#sy-state', box);
+    const run = async (fn) => {
+      stateEl.hidden = false;
+      stateEl.innerHTML = '<span class="spinner"></span>Verbindung wird eingerichtet und die Sammlung verschlüsselt hochgeladen …';
+      try {
+        await fn();
+        PR.toast('Abgleich eingerichtet.');
+        PR.renderSyncSection(box);
+      } catch (e) {
+        if (/anderen Schlüssel/.test(e.message)) {
+          stateEl.innerHTML = `${esc(e.message)} <button class="link-btn" id="sy-force">Mit dieser Sammlung ersetzen</button>`;
+          $('#sy-force', box).onclick = () => run(() => api.syncSetup($('#sy-token', box).value, true));
+        } else stateEl.textContent = e.message;
+      }
+    };
+    $('#sy-connect', box).onclick = () => run(() => api.syncSetup($('#sy-token', box).value, false));
+    $('#sy-token', box).addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#sy-connect', box).click(); });
+    $('#sy-code-go', box).onclick = () => run(() => api.syncApplyCode($('#sy-code', box).value));
+  }
+
+  function renderConnected(box, st) {
+    box.innerHTML = `
+      <h3>iPhone &amp; Abgleich</h3>
+      <div class="sync-grid">
+        <div class="qr-box">${qrSvg(st.link)}</div>
+        <div>
+          <p><strong>Auf dem iPhone:</strong> Kamera-App öffnen und diesen QR-Code scannen → in Safari öffnen → unten auf <em>Teilen</em> → <em>Zum Home-Bildschirm</em>. Fertig – kein Passwort nötig.</p>
+          <p class="muted small">Wer den QR-Code oder den Link hat, kann die Sammlung öffnen. Also nicht weitergeben. Bei Verlust eines iPhones: „Neuen Schlüssel erzeugen“.</p>
+          <p class="sync-state ${st.lastError ? 'bad' : 'good'}" id="sy-status">${st.lastError ? '⚠ ' + esc(st.lastError) : '✓ Abgeglichen ' + ago(st.lastSync)}</p>
+          <div class="btn-row">
+            <button class="btn btn-soft btn-sm" id="sy-now"><span data-icon="restore"></span>Jetzt abgleichen</button>
+            <button class="btn btn-ghost btn-sm" id="sy-copy">Link kopieren</button>
+          </div>
+        </div>
+      </div>
+      <details class="sy-more"><summary>Weitere Möglichkeiten</summary>
+        <div class="btn-row" style="margin-top:10px">
+          <button class="btn btn-ghost btn-sm" id="sy-code">Verbindungscode für weiteren Computer kopieren</button>
+          <button class="btn btn-ghost btn-sm" id="sy-rotate">Neuen Schlüssel erzeugen</button>
+          <button class="btn btn-ghost btn-sm" id="sy-newtoken">GitHub-Zugangsschlüssel erneuern</button>
+          <button class="btn btn-ghost btn-sm" id="sy-off">Abgleich beenden</button>
+        </div>
+        <div class="manual-code" id="sy-token-row" hidden style="margin-top:10px"><input id="sy-token2" type="password" placeholder="neuer github_pat_…" autocomplete="off"><button class="btn btn-soft btn-sm" id="sy-token-save">Speichern</button></div>
+        <p class="muted small">Gespeichert wird verschlüsselt im privaten Repo ${esc(st.owner)}/${esc(st.repo)} (Zweig „daten“). Die iPhone-Seite: ${esc(st.owner.toLowerCase())}.github.io/${esc(st.webRepo)}</p>
+      </details>`;
+    PR.fillIcons(box);
+    const status = $('#sy-status', box);
+    $('#sy-now', box).onclick = async () => {
+      status.className = 'sync-state';
+      status.innerHTML = '<span class="spinner"></span> Abgleich läuft …';
+      await PR.flushSave();
+      try { const s = await api.syncNow(); status.className = 'sync-state ' + (s.lastError ? 'bad' : 'good'); status.textContent = s.lastError ? '⚠ ' + s.lastError : '✓ Abgeglichen ' + ago(s.lastSync); } catch (e) { status.textContent = '⚠ ' + e.message; }
+    };
+    $('#sy-copy', box).onclick = async () => { try { await navigator.clipboard.writeText(st.link); PR.toast('Link kopiert – nur an eigene Geräte schicken.'); } catch { PR.toast('Kopieren ging nicht.', { error: true }); } };
+    $('#sy-code', box).onclick = async () => {
+      const code = await api.syncCode();
+      try { await navigator.clipboard.writeText(code); PR.toast('Verbindungscode kopiert. Er enthält den Schlüssel – nur auf eigenen Computern einfügen.', { duration: 7000 }); } catch {}
+    };
+    $('#sy-rotate', box).onclick = async () => {
+      const ok = await PR.confirm({ title: 'Neuen Schlüssel erzeugen?', text: 'Alle iPhones und Links, die bisher verbunden waren, sehen die Sammlung danach nicht mehr und müssen den neuen QR-Code scannen.', yes: 'Neuen Schlüssel erzeugen', danger: true });
+      if (!ok) return PR.openSettings();
+      try { await api.syncRotate(); PR.toast('Neuer Schlüssel ist aktiv.'); } catch (e) { PR.toast(e.message, { error: true }); }
+      PR.openSettings();
+    };
+    $('#sy-newtoken', box).onclick = () => { $('#sy-token-row', box).hidden = false; $('#sy-token2', box).focus(); };
+    $('#sy-token-save', box).onclick = async () => {
+      try { await api.syncToken($('#sy-token2', box).value); PR.toast('Zugangsschlüssel erneuert.'); PR.renderSyncSection(box); } catch (e) { PR.toast(e.message, { error: true }); }
+    };
+    $('#sy-off', box).onclick = async () => {
+      const ok = await PR.confirm({ title: 'Abgleich beenden?', text: 'Dieser Computer gleicht dann nicht mehr mit GitHub ab. Die Sammlung hier bleibt vollständig erhalten.', yes: 'Beenden' });
+      if (ok) await api.syncDisable();
+      PR.openSettings();
+    };
+  }
+
+  /* ---------- iPhone-Web-App ---------- */
+  function renderWeb(box) {
+    const st = api.webStatus ? api.webStatus() : {};
+    box.innerHTML = `
+      <h3>Verbindung</h3>
+      <p class="sync-state ${st.lastError ? 'bad' : 'good'}">${st.lastError ? '⚠ ' + esc(st.lastError) : '✓ Mit dem Plattenregal verbunden – abgeglichen ' + ago(st.lastSync)}</p>
+      <p class="muted small">Änderungen hier landen automatisch auf dem Computer und umgekehrt. Ohne Internet wird gesammelt und später abgeglichen.</p>
+      <div class="btn-row">
+        <button class="btn btn-soft btn-sm" id="sy-now"><span data-icon="restore"></span>Jetzt abgleichen</button>
+        <button class="btn btn-ghost btn-sm" id="sy-forget">Dieses Gerät abmelden</button>
+      </div>`;
+    PR.fillIcons(box);
+    $('#sy-now', box).onclick = async () => {
+      await PR.flushSave();
+      try { await api.syncNow(); PR.toast('Abgeglichen.'); } catch (e) { PR.toast(e.message, { error: true }); }
+      PR.renderSyncSection(box);
+    };
+    $('#sy-forget', box).onclick = async () => {
+      const ok = await PR.confirm({ title: 'Gerät abmelden?', text: 'Der Schlüssel wird von diesem Gerät gelöscht. Zum erneuten Öffnen den QR-Code vom Computer scannen.', yes: 'Abmelden', danger: true });
+      if (ok) api.forgetDevice();
+    };
+  }
+})();
