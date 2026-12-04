@@ -955,3 +955,23 @@ html:not([data-env="web"]) .web-only { display: none !important; }
   .track-play { width: 36px; height: 36px; }
   .track { padding: 8px 4px; }
 }
+
+/* ================= iPhone: Workaround für den iOS-Fehler „schwarzer Balken unten“ =================
+ * Als Web-App auf dem Home-Bildschirm (mit durchsichtiger Statusleiste) misst iOS den unteren Rand
+ * falsch – alles, was mit „bottom: 0“ fest am Bildschirm hängt, sitzt um die Höhe der Statusleiste
+ * zu hoch (WebKit-Fehler 254868). Abhilfe: die Seite selbst ist genau so hoch wie der Bildschirm
+ * (100vh schließt dort die Statusleiste ein), und alles Untere hängt an der Seite statt am Bildschirm. */
+@media (max-width: 760px) {
+  :root { --app-h: 100dvh; }
+}
+@media (max-width: 760px) and (display-mode: standalone) {
+  :root { --app-h: 100vh; }
+}
+@media (max-width: 760px) {
+  html { height: var(--app-h); min-height: var(--app-h); }
+  body { position: fixed; inset: auto; top: 0; left: 0; right: 0; height: var(--app-h); }
+  .tabbar, .selbar, .toasts { position: absolute; }
+  .drawer { position: absolute; top: 0; bottom: 0; }
+  .drawer-backdrop, .modal-backdrop, .lock { position: absolute; inset: 0; }
+  .sidebar, .filter-backdrop:not([hidden]) { position: absolute; }
+}
