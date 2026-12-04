@@ -138,6 +138,32 @@
   };
   PR.modalOpen = () => !PR.$('#modal-backdrop').hidden;
 
+  // iPhone: Blatt am oberen Rand nach unten wischen schließt es
+  (function () {
+    const modal = PR.$('#modal');
+    let sy = 0, dy = 0, active = false;
+    modal.addEventListener('touchstart', (e) => {
+      if (window.innerWidth > 760 || e.touches.length !== 1) return;
+      const head = e.target.closest('.modal-head, .random');
+      active = !!head && modal.scrollTop <= 0;
+      sy = e.touches[0].clientY; dy = 0;
+    }, { passive: true });
+    modal.addEventListener('touchmove', (e) => {
+      if (!active) return;
+      dy = Math.max(0, e.touches[0].clientY - sy);
+      if (dy > 6) { e.preventDefault(); modal.style.transition = 'none'; modal.style.transform = `translateY(${dy}px)`; }
+    }, { passive: false });
+    const end = () => {
+      if (!active) return;
+      active = false;
+      modal.style.transition = 'transform .2s ease-out';
+      if (dy > 110) { modal.style.transform = 'translateY(100%)'; setTimeout(() => { PR.closeModal(); modal.style.transform = ''; modal.style.transition = ''; }, 200); }
+      else { modal.style.transform = ''; setTimeout(() => { modal.style.transition = ''; }, 210); }
+    };
+    modal.addEventListener('touchend', end);
+    modal.addEventListener('touchcancel', end);
+  })();
+
   PR.$('#modal-backdrop').addEventListener('mousedown', (e) => {
     if (e.target.id === 'modal-backdrop') PR.closeModal();
   });

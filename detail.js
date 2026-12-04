@@ -52,13 +52,15 @@
     };
     backdrop.hidden = false;
     drawer.setAttribute('aria-hidden', 'false');
+    if (api.platform === 'web' && !(history.state && history.state.pr === 'detail')) history.pushState({ pr: 'detail' }, '');
     requestAnimationFrame(() => drawer.classList.add('open'));
     drawer.querySelector('.drawer-scroll').scrollTop = 0;
     loadListening(r, opts.autoplay);
     PR.albumInfo.open(r, currentSong);
   };
 
-  PR.closeDetail = function () {
+  PR.closeDetail = function (fromHistory) {
+    if (!fromHistory && api.platform === 'web' && history.state && history.state.pr === 'detail') history.back();
     stopAudio();
     drawer.classList.remove('open');
     drawer.setAttribute('aria-hidden', 'true');
@@ -69,27 +71,53 @@
   };
   backdrop.addEventListener('click', () => PR.closeDetail());
 
-  // iPhone: nach rechts wischen schließt die Platte (wie „Zurück“ in iPhone-Apps)
-  let sx = 0, sy = 0, dx = 0, swiping = false;
+  // iPhone: vom linken Rand nach rechts wischen schließt die Platte – wie „Zurück“ in iPhone-Apps
+  const EDGE = 32;
+  let sx = 0, sy = 0, dx = 0, st = 0, edge = false, dragging = false;
   drawer.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1 || window.innerWidth > 760) return;
-    sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; swiping = sx < 60 || false;
-    swiping = true;
+    if (e.touches.length !== 1 || window.innerWidth > 760 || !PR.drawerOpen()) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; st = Date.now();
+    edge = sx <= EDGE;
+    dragging = false;
   }, { passive: true });
   drawer.addEventListener('touchmove', (e) => {
-    if (!swiping) return;
-    dx = e.touches[0].clientX - sx;
-    const dy = e.touches[0].clientY - sy;
-    if (Math.abs(dy) > Math.abs(dx) || dx < 0) { if (Math.abs(dy) > 12) { swiping = false; drawer.style.transform = ''; } return; }
-    if (dx > 12) { drawer.style.transition = 'none'; drawer.style.transform = `translateX(${dx}px)`; }
-  }, { passive: true });
-  drawer.addEventListener('touchend', () => {
-    if (!swiping) return;
-    swiping = false;
-    drawer.style.transition = '';
-    drawer.style.transform = '';
-    if (dx > 90) PR.closeDetail();
-  });
+    if (!edge) return;
+    const x = e.touches[0].clientX, y = e.touches[0].clientY;
+    dx = Math.max(0, x - sx);
+    if (!dragging) {
+      if (Math.abs(y - sy) > 14 && Math.abs(y - sy) > dx) { edge = false; return; }   // doch senkrecht gescrollt
+      if (dx < 8) return;
+      dragging = true;
+      drawer.style.transition = 'none';
+      backdrop.style.transition = 'none';
+    }
+    e.preventDefault();
+    drawer.style.transform = `translateX(${dx}px)`;
+    backdrop.style.opacity = String(Math.max(0, 1 - dx / window.innerWidth));
+  }, { passive: false });
+  const endSwipe = () => {
+    if (!edge) return;
+    edge = false;
+    if (!dragging) return;
+    dragging = false;
+    const fast = dx / Math.max(1, Date.now() - st) > 0.5;
+    drawer.style.transition = 'transform .22s ease-out';
+    backdrop.style.transition = 'opacity .22s ease-out';
+    if (dx > window.innerWidth * 0.33 || (fast && dx > 40)) {
+      drawer.style.transform = 'translateX(100%)';
+      backdrop.style.opacity = '0';
+      setTimeout(() => { PR.closeDetail(); drawer.style.transform = ''; drawer.style.transition = ''; backdrop.style.opacity = ''; backdrop.style.transition = ''; }, 220);
+    } else {
+      drawer.style.transform = '';
+      backdrop.style.opacity = '';
+      setTimeout(() => { drawer.style.transition = ''; backdrop.style.transition = ''; }, 230);
+    }
+  };
+  drawer.addEventListener('touchend', endSwipe);
+  drawer.addEventListener('touchcancel', endSwipe);
+
+  // Browser-/Wisch-Zurück (z. B. in Safari) schließt die Platte statt die Seite zu verlassen
+  window.addEventListener('popstate', () => { if (PR.drawerOpen()) PR.closeDetail(true); });
 
   PR.onCoverFound = function (id) {
     if (id !== currentId || !PR.drawerOpen()) return;
@@ -442,12 +470,62 @@
 
   function rowOf(i) { return drawer.querySelector(`.track[data-i="${i}"]`); }
 
+  const ms = 'mediaSession' in navigator ? navigator.mediaSession : null;
+  let resume = null;          // { idx, time } nach einer Pause
+  let internalPause = false;
+
+  function setMediaSession(i) {
+    if (!ms) return;
+    try {
+      const r = PR.byId(currentId), t = tracks[i];
+      const art = r && r.cover && r.cover.url ? [{ src: r.cover.url, sizes: '600x600', type: 'image/jpeg' }] : [];
+      ms.metadata = new window.MediaMetadata({ title: t.title, artist: t.artist || (r ? r.artist : ''), album: r ? r.album : '', artwork: art });
+      ms.playbackState = 'playing';
+      ms.setActionHandler('pause', () => pauseAudio());
+      ms.setActionHandler('play', () => playTrack(resume ? resume.idx : i));
+      ms.setActionHandler('stop', () => stopAudio());
+      ms.setActionHandler('nexttrack', () => step(1));
+      ms.setActionHandler('previoustrack', () => step(-1));
+    } catch {}
+  }
+
+  function clearMediaSession() {
+    if (!ms) return;
+    try {
+      ms.metadata = null;
+      ms.playbackState = 'none';
+      ['play', 'pause', 'stop', 'nexttrack', 'previoustrack'].forEach((a) => { try { ms.setActionHandler(a, null); } catch {} });
+    } catch {}
+  }
+
+  /** Ton ganz abschalten – dann verschwindet auch die Anzeige auf dem Sperrbildschirm. */
+  function unloadAudio() {
+    internalPause = true;
+    audio.pause();
+    audio.removeAttribute('src');
+    try { audio.load(); } catch {}
+    internalPause = false;
+    playingIdx = -1;
+    clearMediaSession();
+  }
+
+  function step(dir) {
+    const from = playingIdx >= 0 ? playingIdx : resume ? resume.idx : -1;
+    let i = from + dir;
+    while (tracks[i] && !tracks[i].preview) i += dir;
+    if (tracks[i]) { resume = null; playTrack(i); }
+  }
+
   function playTrack(i) {
     if (i < 0 || !tracks[i] || !tracks[i].preview) return;
+    const startAt = resume && resume.idx === i ? resume.time : 0;
+    resume = null;
     clearPlaying();
     playingIdx = i;
     audio.src = tracks[i].preview;
+    if (startAt) audio.addEventListener('loadedmetadata', () => { try { audio.currentTime = startAt; } catch {} }, { once: true });
     audio.play().catch(() => PR.toast('Die Hörprobe konnte nicht abgespielt werden.', { error: true }));
+    setMediaSession(i);
     const row = rowOf(i);
     if (row) {
       row.classList.add('playing');
@@ -458,14 +536,21 @@
   }
 
   function pauseAudio() {
-    audio.pause();
-    const row = rowOf(playingIdx);
-    if (row) row.querySelector('.track-play').innerHTML = `<span data-icon="play">${PR.icons.play}</span>`;
+    if (playingIdx < 0) return;
+    const idx = playingIdx;
+    resume = { idx, time: audio.currentTime || 0 };
+    unloadAudio();
+    const row = rowOf(idx);
+    if (row) {
+      row.classList.remove('playing');
+      row.classList.add('paused');
+      row.querySelector('.track-play').innerHTML = `<span data-icon="play">${PR.icons.play}</span>`;
+    }
   }
 
   function clearPlaying() {
-    drawer.querySelectorAll('.track.playing').forEach((row) => {
-      row.classList.remove('playing');
+    drawer.querySelectorAll('.track.playing, .track.paused').forEach((row) => {
+      row.classList.remove('playing', 'paused');
       row.querySelector('.track-play').innerHTML = `<span data-icon="play">${PR.icons.play}</span>`;
       const p = row.querySelector('.track-progress');
       if (p) p.remove();
@@ -473,11 +558,9 @@
   }
 
   function stopAudio() {
-    audio.pause();
-    audio.removeAttribute('src');
-    try { audio.load(); } catch {}
+    resume = null;
+    unloadAudio();
     clearPlaying();
-    playingIdx = -1;
   }
 
   audio.addEventListener('timeupdate', () => {
@@ -488,11 +571,17 @@
   audio.addEventListener('play', () => {
     const row = rowOf(playingIdx);
     if (row) row.querySelector('.track-play').innerHTML = `<span data-icon="pause">${PR.icons.pause}</span>`;
+    if (ms) try { ms.playbackState = 'playing'; } catch {}
+  });
+  // Pause von außen (Sperrbildschirm, Kopfhörer, Kontrollzentrum): ebenfalls ganz abschalten
+  audio.addEventListener('pause', () => {
+    if (internalPause || audio.ended || !audio.getAttribute('src')) return;
+    pauseAudio();
   });
   audio.addEventListener('ended', () => {
     // Nächste Hörprobe automatisch
     let next = playingIdx + 1;
     while (tracks[next] && !tracks[next].preview) next++;
-    if (tracks[next]) playTrack(next); else { clearPlaying(); playingIdx = -1; }
+    if (tracks[next]) playTrack(next); else stopAudio();
   });
 })();

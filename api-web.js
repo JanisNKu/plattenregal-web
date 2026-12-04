@@ -210,6 +210,29 @@
   setInterval(() => { if (document.visibilityState === 'visible') syncNow(true); }, 60000);
   window.addEventListener('online', () => syncNow(true));
 
+  /* ---------------- Apps direkt öffnen ---------------- */
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  /** Apple Music und Spotify direkt in ihrer App öffnen (ohne weißes Browser-Fenster). */
+  function openOutside(url) {
+    let u;
+    try { u = new URL(url); } catch { return; }
+    if (isIOS && u.hostname === 'music.apple.com') {
+      location.href = 'music://' + u.host + u.pathname + u.search;
+      return;
+    }
+    if (isIOS && u.hostname === 'open.spotify.com') {
+      const m = u.pathname.match(/^\/search\/(.+)$/);
+      const appUrl = m ? 'spotify:search:' + m[1] : 'spotify:' + u.pathname.slice(1).replace(/\//g, ':');
+      // Ist Spotify nicht installiert, nach kurzer Zeit die Webseite öffnen
+      const t = setTimeout(() => { if (document.visibilityState === 'visible') window.open(url, '_blank', 'noopener'); }, 1500);
+      document.addEventListener('visibilitychange', function once() { if (document.visibilityState === 'hidden') { clearTimeout(t); document.removeEventListener('visibilitychange', once); } });
+      location.href = appUrl;
+      return;
+    }
+    window.open(url, '_blank', 'noopener');
+  }
+
   /* ---------------- Brücke ---------------- */
   const notHere = () => Promise.reject(new Error('Das geht nur in der Plattenregal-App am Computer.'));
 
@@ -271,7 +294,7 @@
     albumFacts: (rec, bg) => online.albumFacts(rec, bg),
     albumFame: (rec, opts) => online.albumFame(rec, opts),
     cameraAccess: async () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
-    openExternal: async (url) => { window.open(url, '_blank', 'noopener'); },
+    openExternal: async (url) => openOutside(url),
 
     onMenu: (fn) => handlers.menu.push(fn),
     onFocus: (fn) => handlers.focus.push(fn),
