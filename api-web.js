@@ -210,6 +210,23 @@
   setInterval(() => { if (document.visibilityState === 'visible') syncNow(true); }, 60000);
   window.addEventListener('online', () => syncNow(true));
 
+  /* ---------------- iPhone: Seite nach der Tastatur zurückschieben ---------------- */
+  // iOS schiebt die Seite beim Tippen hoch und vergisst manchmal, sie zurückzuholen
+  // (dann bleibt unten ein schwarzer Streifen). Deshalb danach immer an den Anfang.
+  function resetViewport() {
+    setTimeout(() => {
+      if (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop) {
+        window.scrollTo(0, 0);
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+      }
+    }, 60);
+  }
+  document.addEventListener('focusout', (e) => { if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) resetViewport(); });
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', resetViewport);
+  window.addEventListener('orientationchange', resetViewport);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resetViewport(); });
+
   /* ---------------- Apps direkt öffnen ---------------- */
   const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 

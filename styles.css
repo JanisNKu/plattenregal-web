@@ -780,7 +780,9 @@ html:not([data-env="web"]) .web-only { display: none !important; }
 
 /* ================= iPhone / schmale Fenster ================= */
 @media (max-width: 760px) {
-  body { display: flex; flex-direction: column; height: 100dvh; font-size: 15px; }
+  /* Seite fest an den Bildschirm heften – sonst bleibt auf dem iPhone nach der Tastatur ein Streifen unten */
+  html { height: 100%; background-color: var(--wood-900); overflow: hidden; }
+  body { position: fixed; inset: 0; height: auto; display: flex; flex-direction: column; font-size: 15px; overscroll-behavior: none; }
   .topbar {
     grid-template-columns: 1fr auto; gap: 10px 10px;
     padding: calc(10px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 10px calc(14px + env(safe-area-inset-left));
@@ -815,7 +817,9 @@ html:not([data-env="web"]) .web-only { display: none !important; }
   .listbar-left { gap: 8px; }
   .listbar-right { gap: 6px; flex-wrap: wrap; }
   .sort > span { display: none; }
-  .select-inline { font-size: 15px; max-width: 170px; }
+  .select-inline { font-size: 15px; max-width: none; width: auto; }
+  .sort { flex: 1 1 auto; }
+  .sort .select-inline { width: 100%; }
   #btn-select .lbl { display: none; }
 
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; }
