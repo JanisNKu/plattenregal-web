@@ -975,3 +975,11 @@ html:not([data-env="web"]) .web-only { display: none !important; }
   .drawer-backdrop, .modal-backdrop, .lock { position: absolute; inset: 0; }
   .sidebar, .filter-backdrop:not([hidden]) { position: absolute; }
 }
+
+/* iOS 26 zeichnet unter der Statusleiste einen weichen Unschärfe-Rand („Glas-Effekt“).
+ * Als Home-Bildschirm-App daher Kopf und Zurück-Leiste etwas tiefer setzen, damit Text nicht darin liegt. */
+@media (max-width: 760px) and (display-mode: standalone) {
+  .topbar { padding-top: calc(env(safe-area-inset-top) + 28px); }
+  .d-topbar { padding-top: calc(env(safe-area-inset-top) + 20px); }
+  .sleeve { padding-top: 18px; }
+}

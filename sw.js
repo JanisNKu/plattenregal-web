@@ -1,5 +1,5 @@
-// Plattenregal 1.4.2
-const CACHE = 'plattenregal-1.4.2-1796387202549';
+// Plattenregal 1.4.3
+const CACHE = 'plattenregal-1.4.3-1796390121804';
 const SHELL = ["./","album-info.js","api-web.js","app.js","apple-touch-icon.png","covers.js","detail.js","extras.js","fonts/fraunces-latin-400-italic.woff2","fonts/fraunces-latin-400-normal.woff2","fonts/fraunces-latin-600-normal.woff2","fonts/source-sans-3-latin-400-normal.woff2","fonts/source-sans-3-latin-600-normal.woff2","fonts/source-sans-3-latin-700-normal.woff2","form.js","icon-192.png","icon-512.png","icon.png","index.html","manifest.webmanifest","settings.js","shared/logic.js","shared/online-core.js","shared/sync-core.js","styles.css","sync-ui.js","ui.js","vendor/qrcode.js","vendor/zxing.min.js","version.js"];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
