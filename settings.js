@@ -236,6 +236,10 @@
           <li><strong>Strichcode:</strong> beim Hinzufügen „Strichcode … scannen“ – die Webcam liest die Hülle.</li>
           <li><strong>Statistik:</strong> Balken-Symbol oben rechts.</li>
         </ul>
+        <h3>Auf dem iPhone</h3>
+        <p>Zahnrad → „iPhone &amp; Abgleich“: einmal mit GitHub verbinden, dann den QR-Code mit dem iPhone scannen und „Zum Home-Bildschirm“ hinzufügen. Alles wird verschlüsselt abgeglichen.</p>
+        <h3>Album in Zahlen &amp; Erfolg</h3>
+        <p>In jeder Platte: Laufzeit, Label, das wievielte Album – und Charts, Auszeichnungen, das erfolgreichste Jahr, Fans und Hörer.</p>
         <h3>Pflegen</h3>
         <ul>
           <li><strong>Platte hinzufügen:</strong> Albumname eintippen und einen Vorschlag anklicken – Jahr, Genre und Stil werden ergänzt.</li>
