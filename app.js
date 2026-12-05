@@ -418,6 +418,23 @@
     if (img.src.startsWith('cover:')) img.remove();
   }, true);
 
+  /**
+   * Sanftes Hereingleiten der ersten Karten – nur wenn sich die Ansicht wirklich ändert
+   * (Regal/Wünsche, Filter, Sortierung, Karten/Liste), nicht beim Tippen in der Suche oder bei Kleinigkeiten.
+   */
+  let lastGridKey = null, gridAnimTimer = 0;
+  function animateGridEntry(grid) {
+    const f = state.filters;
+    const key = JSON.stringify([state.mode, state.view, state.sort, [...f.genres], f.style, [...f.decades], [...f.editions], f.shelf, f.fav, f.check, f.dup]);
+    if (key === lastGridKey) return;
+    lastGridKey = key;
+    const items = grid.querySelectorAll(':scope > .card, :scope > .row:not(.row-head), :scope > .group-head');
+    for (let i = 0; i < items.length && i < 24; i++) items[i].style.setProperty('--i', i);
+    grid.classList.add('entering');
+    clearTimeout(gridAnimTimer);
+    gridAnimTimer = setTimeout(() => grid.classList.remove('entering'), 900);
+  }
+
   function renderGrid(list) {
     const grid = $('#grid');
     const asList = state.view === 'list';
@@ -440,11 +457,15 @@
       html += asList ? rowHtml(r) : cardHtml(r);
     }
     grid.innerHTML = html;
+    animateGridEntry(grid);
     $('#empty').hidden = list.length > 0;
     const emptyTitle = $('.empty-title');
     if (state.mode === 'wunsch' && !pool().length) {
       emptyTitle.textContent = 'Die Wunschliste ist noch leer';
       $('#empty-text').textContent = 'Über „Platte hinzufügen“ → „Auf die Wunschliste“ oder auf der Seite eines Interpreten Wünsche sammeln.';
+    } else if (state.mode === 'regal' && state.filters.fav && !pool().some((r) => r.favorite)) {
+      emptyTitle.textContent = 'Noch keine Favoriten';
+      $('#empty-text').textContent = 'Öffne eine Platte und tippe auf „♡ Liebling“ – dann erscheint sie hier.';
     } else {
       emptyTitle.textContent = 'Keine Platte gefunden';
       $('#empty-text').textContent = pool().length ? 'Vielleicht ein anderer Suchbegriff oder weniger Filter?' : 'Das Regal ist noch leer – oben auf „Platte hinzufügen“ klicken.';
@@ -467,6 +488,7 @@
     $('#mode-regal').setAttribute('aria-pressed', state.mode === 'regal');
     $('#mode-wunsch').setAttribute('aria-pressed', state.mode === 'wunsch');
     $('#c-wish').textContent = nWish || '';
+    $('#c-regal').textContent = PR.records().length || '';
 
     // Genres
     const allGenres = Array.from(countBy(all, (r) => r.genre || '').keys()).filter(Boolean)
@@ -564,7 +586,10 @@
       : `<strong>${list.length.toLocaleString('de-DE')}</strong> von ${total.toLocaleString('de-DE')} ${noun[1]}`;
     $('#btn-random').disabled = state.mode === 'wunsch' || list.length === 0;
     $('#search-clear').hidden = !state.filters.q;
-    document.querySelectorAll('#tabbar [data-tab="regal"], #tabbar [data-tab="wunsch"]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tab === state.mode));
+    const favTab = state.mode === 'regal' && state.filters.fav;
+    $('#tabbar [data-tab="regal"]').setAttribute('aria-pressed', state.mode === 'regal' && !favTab);
+    $('#tabbar [data-tab="wunsch"]').setAttribute('aria-pressed', state.mode === 'wunsch');
+    $('#tabbar [data-tab="fav"]').setAttribute('aria-pressed', favTab);
     $('#view-cards').setAttribute('aria-pressed', state.view === 'cards');
     $('#view-list').setAttribute('aria-pressed', state.view === 'list');
     $('#sort').value = state.sort;
@@ -773,12 +798,16 @@
     const b = e.target.closest('[data-tab]');
     if (!b) return;
     const t = b.dataset.tab;
-    if (t === 'regal' || t === 'wunsch') {
-      if (state.mode === t) { $('.main').scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    const toTop = () => $('.main').scrollTo({ top: 0, behavior: 'smooth' });
+    if (t === 'regal' || t === 'wunsch' || t === 'fav') {
       PR.closeDetail && PR.drawerOpen && PR.drawerOpen() && PR.closeDetail();
-      PR.setMode(t);
+      const wantFav = t === 'fav';
+      const mode = t === 'wunsch' ? 'wunsch' : 'regal';
+      if (state.mode === mode && (mode === 'wunsch' || state.filters.fav === wantFav)) { toTop(); return; }
+      state.filters.fav = wantFav;
+      if (state.mode !== mode) PR.setMode(mode); else refresh();
+      toTop();
     } else if (t === 'random') { if (state.mode === 'wunsch') PR.setMode('regal'); PR.openRandom(); }
-    else if (t === 'add') PR.openForm(null, state.mode === 'wunsch' ? { wish: true } : null);
     else if (t === 'more') PR.openMore();
   });
 
@@ -787,6 +816,7 @@
     const m = PR.openModal(`
       <div class="modal-head"><h2>Mehr</h2><button class="close-x" data-close aria-label="Schließen">×</button></div>
       <div class="modal-body more-list">
+        <button data-more="add"><span data-icon="plus"></span><span><strong>${state.mode === 'wunsch' ? 'Neuer Wunsch' : 'Neue Platte'}</strong><small>${state.mode === 'wunsch' ? 'Auf die Wunschliste setzen' : 'Ins Regal stellen, auch per Barcode'}</small></span></button>
         <button data-more="stats"><span data-icon="chart"></span><span><strong>Statistik</strong><small>Genres, Jahrzehnte, Top-Interpreten</small></span></button>
         <button data-more="select"><span data-icon="select"></span><span><strong>Mehrere auswählen</strong><small>Gemeinsam bearbeiten oder löschen</small></span></button>
         <button data-more="view"><span data-icon="${state.view === 'list' ? 'grid' : 'list'}"></span><span><strong>${state.view === 'list' ? 'Als Karten zeigen' : 'Als Liste zeigen'}</strong><small>Ansicht wechseln</small></span></button>
@@ -797,7 +827,8 @@
     m.querySelectorAll('[data-more]').forEach((b) => (b.onclick = () => {
       const k = b.dataset.more;
       PR.closeModal();
-      if (k === 'stats') PR.openStats();
+      if (k === 'add') PR.openForm(null, state.mode === 'wunsch' ? { wish: true } : null);
+      else if (k === 'stats') PR.openStats();
       else if (k === 'select') PR.setSelecting(true);
       else if (k === 'view') { state.view = state.view === 'list' ? 'cards' : 'list'; refresh(); }
       else if (k === 'settings') PR.openSettings();

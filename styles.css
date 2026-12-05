@@ -562,14 +562,14 @@ button { cursor: pointer; }
   .card-title { font-size: 15.5px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 
 /* ================= Sammlung / Wunschliste ================= */
-.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 18px; border-radius: 12px; background: rgba(0, 0, 0, 0.22); border: 1px solid rgba(246, 234, 214, 0.08); }
-.mode-btn { display: flex; align-items: center; justify-content: center; gap: 5px; height: 36px; padding: 0 4px; border: 0; border-radius: 9px; background: transparent; color: var(--cream-dim); font-weight: 600; font-size: 13.5px; white-space: nowrap; min-width: 0; }
+.modes { display: grid; grid-template-columns: 1fr; gap: 3px; padding: 4px; margin-bottom: 18px; border-radius: 12px; background: rgba(0, 0, 0, 0.22); border: 1px solid rgba(246, 234, 214, 0.08); }
+.mode-btn { display: flex; align-items: center; justify-content: flex-start; gap: 9px; height: 36px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: var(--cream-dim); font-weight: 600; font-size: 13.5px; white-space: nowrap; min-width: 0; }
 .mode-btn [data-icon] { width: 15px; height: 15px; }
-.mode-btn em { font-style: normal; font-weight: 400; font-size: 12px; color: var(--cream-mute); }
+.mode-btn em { margin-left: auto; font-style: normal; font-weight: 400; font-size: 12px; color: var(--cream-mute); }
 .mode-btn:hover { color: var(--cream); background: rgba(246, 234, 214, 0.06); }
 .mode-btn[aria-pressed="true"] { background: var(--cream); color: var(--paper-ink); }
 .mode-btn[aria-pressed="true"] em { color: var(--paper-ink-soft); }
@@ -983,3 +983,63 @@ html:not([data-env="web"]) .web-only { display: none !important; }
   .d-topbar { padding-top: calc(env(safe-area-inset-top) + 20px); }
   .sleeve { padding-top: 18px; }
 }
+
+/* ================= Bewegung: dezent, kurz, mit weichem Auslauf ================= */
+:root { --ease-out: cubic-bezier(.2, .8, .2, 1); --ease-spring: cubic-bezier(.3, 1.4, .5, 1); }
+
+/* Karten gleiten beim Wechsel von Ansicht, Filter oder Sortierung nacheinander herein */
+.grid.entering > [style*="--i"] { animation: cardIn .42s var(--ease-out) both; animation-delay: calc(var(--i) * 22ms); }
+@keyframes cardIn { from { opacity: 0; transform: translateY(14px) scale(.985); } }
+
+/* Cover blenden ein und setzen sich dabei sanft */
+.art img { transform: scale(1.035); transition: opacity .45s ease, transform .7s var(--ease-out); }
+.art img.loaded { transform: none; }
+
+/* Platte öffnen: Hülle, Titel und Abschnitte kommen leicht nacheinander */
+.drawer.entering .sleeve-top { animation: rise .4s var(--ease-out) .04s both; }
+.drawer.entering .sleeve-art { animation: sleeveIn .55s var(--ease-out) .06s both; }
+.drawer.entering .sleeve-text > * { animation: rise .42s var(--ease-out) both; }
+.drawer.entering .sleeve-text > :nth-child(1) { animation-delay: .12s; }
+.drawer.entering .sleeve-text > :nth-child(2) { animation-delay: .17s; }
+.drawer.entering .sleeve-text > :nth-child(n+3) { animation-delay: .22s; }
+.drawer.entering .drawer-actions { animation: rise .42s var(--ease-out) .24s both; }
+.drawer.entering .drawer-scroll .section { animation: rise .5s var(--ease-out) .3s both; }
+@keyframes sleeveIn { from { opacity: 0; transform: translateY(10px) rotate(-2deg) scale(.94); } }
+
+/* Ausblenden statt schlagartig verschwinden */
+.drawer-backdrop.closing { animation: fadeOut .26s ease forwards; pointer-events: none; }
+.modal-backdrop.closing { animation: fadeOut .19s ease forwards; pointer-events: none; }
+.modal-backdrop.closing .modal { animation: popOut .19s ease-in forwards; }
+.toast.out { animation: toastOut .22s ease-in forwards; }
+@keyframes fadeOut { to { opacity: 0; } }
+@keyframes popOut { to { opacity: 0; transform: translateY(8px) scale(.98); } }
+@keyframes toastOut { to { opacity: 0; transform: translateY(8px) scale(.97); } }
+.empty:not([hidden]) { animation: rise .45s var(--ease-out); }
+
+/* Liebling: kleines Herzklopfen */
+.icon-round.pop svg, .d-favbtn.pop svg { animation: heartPop .5s var(--ease-spring); }
+@keyframes heartPop { 30% { transform: scale(1.35); } 60% { transform: scale(.92); } 100% { transform: none; } }
+
+/* Reinhören: der laufende Titel pulsiert leise */
+.track.playing .track-play { animation: playPulse 2s ease-out infinite; }
+@keyframes playPulse { 0% { box-shadow: 0 0 0 0 rgba(230, 165, 74, 0.45); } 70%, 100% { box-shadow: 0 0 0 9px rgba(230, 165, 74, 0); } }
+.track-progress span { transition: width .25s linear; }
+
+/* Umschalter am Computer */
+.mode-btn { transition: background .2s ease, color .2s ease; }
+
+/* iPhone: Blätter kommen von unten, Tab-Symbole hüpfen beim Wechsel */
+@media (max-width: 760px) {
+  .modal { animation: sheetUp .36s var(--ease-out); }
+  .modal-backdrop.closing .modal { animation: sheetDown .2s ease-in forwards; }
+  .tab { transition: color .2s ease; }
+  .tab[aria-pressed="true"] [data-icon] { animation: tabBounce .42s var(--ease-spring); }
+  .tab-main [data-icon] { transition: box-shadow .25s ease, transform .15s ease; }
+  .tab-main[aria-pressed="true"] [data-icon] {
+    animation: heartPop .5s var(--ease-spring);
+    box-shadow: 0 6px 22px rgba(240, 160, 60, 0.65), 0 0 0 4px var(--wood-850), 0 0 0 6px rgba(246, 205, 150, 0.45);
+  }
+}
+@keyframes sheetUp { from { transform: translateY(100%); } }
+@keyframes sheetDown { to { transform: translateY(100%); } }
+@keyframes tabBounce { 40% { transform: translateY(-3px) scale(1.1); } }

@@ -220,6 +220,8 @@
       st.innerHTML = `<span class="spinner"></span>Platte zu ${esc(code)} wird gesucht …`;
       try {
         const hit = await api.barcodeLookup(code);
+        // Fenster inzwischen geschlossen? Dann nicht ungefragt das Formular öffnen
+        if (!PR.modalOpen() || !$('#sc-code', m)) return;
         if (!hit) {
           st.innerHTML = 'Zu diesem Strichcode wurde leider nichts gefunden. Einfach Album und Interpret selbst eintragen.';
           busy = false;

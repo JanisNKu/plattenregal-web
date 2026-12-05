@@ -46,7 +46,7 @@
     <aside class="sidebar" id="sidebar" aria-label="Filter">
       <div class="sheet-head"><strong>Filter</strong><button class="close-x" id="filter-close" aria-label="Filter schließen">×</button></div>
       <div class="modes" role="group" aria-label="Ansicht wählen">
-        <button class="mode-btn" id="mode-regal" aria-pressed="true"><span data-icon="shelf"></span>Sammlung</button>
+        <button class="mode-btn" id="mode-regal" aria-pressed="true"><span data-icon="shelf"></span>Sammlung <em id="c-regal"></em></button>
         <button class="mode-btn" id="mode-wunsch" aria-pressed="false"><span data-icon="gift"></span>Wunschliste <em id="c-wish"></em></button>
       </div>
 
@@ -137,8 +137,8 @@
   <nav class="tabbar" id="tabbar" aria-label="Navigation">
     <button class="tab" data-tab="regal" aria-pressed="true"><span data-icon="shelf"></span><span>Regal</span></button>
     <button class="tab" data-tab="wunsch" aria-pressed="false"><span data-icon="gift"></span><span>Wünsche</span></button>
-    <button class="tab tab-main" data-tab="random"><span data-icon="dice"></span><span>Zufall</span></button>
-    <button class="tab" data-tab="add"><span data-icon="plus"></span><span>Neu</span></button>
+    <button class="tab tab-main" data-tab="fav" aria-pressed="false"><span data-icon="heartFill"></span><span>Favoriten</span></button>
+    <button class="tab" data-tab="random"><span data-icon="dice"></span><span>Zufall</span></button>
     <button class="tab" data-tab="more"><span data-icon="dots"></span><span>Mehr</span></button>
   </nav>
 

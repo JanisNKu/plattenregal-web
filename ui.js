@@ -105,18 +105,27 @@
     if (opts.action) {
       const b = document.createElement('button');
       b.textContent = opts.action;
-      b.onclick = () => { opts.onAction(); t.remove(); };
+      b.onclick = () => { opts.onAction(); leave(); };
       t.appendChild(b);
     }
+    // Meldung gleitet heraus statt schlagartig zu verschwinden
+    const leave = () => { if (t.classList.contains('out')) return; t.classList.add('out'); setTimeout(() => t.remove(), 220); };
     box.appendChild(t);
-    setTimeout(() => t.remove(), opts.duration || (opts.action ? 7000 : 3200));
+    setTimeout(leave, opts.duration || (opts.action ? 7000 : 3200));
   };
 
   /* ---------- Dialoge ---------- */
-  let modalClose = null;
+  let modalClose = null, modalTimer = 0;
   PR.openModal = function (html, opts = {}) {
     const back = PR.$('#modal-backdrop');
     const modal = PR.$('#modal');
+    // Wird gerade ein Dialog ausgeblendet, sofort den neuen zeigen und die Einblendung neu starten
+    clearTimeout(modalTimer);
+    modal.removeAttribute('inert');
+    if (back.classList.contains('closing')) {
+      back.classList.remove('closing');
+      modal.style.animation = 'none'; void modal.offsetWidth; modal.style.animation = '';
+    }
     modal.className = 'modal' + (opts.size ? ' ' + opts.size : '');
     modal.innerHTML = html;
     modal.setAttribute('aria-label', opts.label || '');
@@ -128,15 +137,25 @@
     if (focus) setTimeout(() => focus.focus(), 30);
     return modal;
   };
-  PR.closeModal = function () {
+  PR.closeModal = function (instant) {
     const back = PR.$('#modal-backdrop');
-    if (back.hidden) return;
-    back.hidden = true;
-    PR.$('#modal').innerHTML = '';
+    if (back.hidden || back.classList.contains('closing')) return;
     const fn = modalClose; modalClose = null;
+    const finish = () => {
+      back.hidden = true;
+      back.classList.remove('closing');
+      PR.$('#modal').innerHTML = '';
+      PR.$('#modal').removeAttribute('inert');
+    };
+    if (instant) finish();
+    else {
+      back.classList.add('closing');
+      PR.$('#modal').setAttribute('inert', '');
+      modalTimer = setTimeout(finish, 190);
+    }
     if (fn) fn();
   };
-  PR.modalOpen = () => !PR.$('#modal-backdrop').hidden;
+  PR.modalOpen = () => { const b = PR.$('#modal-backdrop'); return !b.hidden && !b.classList.contains('closing'); };
 
   // iPhone: Blatt am oberen Rand nach unten wischen schließt es
   (function () {
@@ -157,7 +176,12 @@
       if (!active) return;
       active = false;
       modal.style.transition = 'transform .2s ease-out';
-      if (dy > 110) { modal.style.transform = 'translateY(100%)'; setTimeout(() => { PR.closeModal(); modal.style.transform = ''; modal.style.transition = ''; }, 200); }
+      if (dy > 110) {
+        const back = PR.$('#modal-backdrop');
+        modal.style.transform = 'translateY(100%)';
+        back.style.transition = 'opacity .2s ease-out'; back.style.opacity = '0';
+        setTimeout(() => { PR.closeModal(true); modal.style.transform = ''; modal.style.transition = ''; back.style.opacity = ''; back.style.transition = ''; }, 200);
+      }
       else { modal.style.transform = ''; setTimeout(() => { modal.style.transition = ''; }, 210); }
     };
     modal.addEventListener('touchend', end);

@@ -17,6 +17,7 @@
 
   PR.drawerOpen = () => drawer.classList.contains('open');
 
+  let closeTimer = 0, enterTimer = 0;
   PR.openDetail = function (id, opts = {}) {
     const r = PR.byId(id);
     if (!r) return;
@@ -50,9 +51,16 @@
       const rec = PR.byId(currentId);
       api.openExternal(`https://open.spotify.com/search/${encodeURIComponent(rec.artist + ' ' + rec.album)}`);
     };
+    clearTimeout(closeTimer);
+    backdrop.classList.remove('closing');
+    const wasOpen = drawer.classList.contains('open');
     backdrop.hidden = false;
     drawer.setAttribute('aria-hidden', 'false');
     if (api.platform === 'web' && !(history.state && history.state.pr === 'detail')) history.pushState({ pr: 'detail' }, '');
+    // Hülle, Titel und Abschnitte kommen beim Öffnen leicht nacheinander herein
+    clearTimeout(enterTimer);
+    drawer.classList.toggle('entering', !wasOpen);
+    if (!wasOpen) enterTimer = setTimeout(() => drawer.classList.remove('entering'), 900);
     requestAnimationFrame(() => drawer.classList.add('open'));
     drawer.querySelector('.drawer-scroll').scrollTop = 0;
     loadListening(r, opts.autoplay);
@@ -62,9 +70,12 @@
   PR.closeDetail = function (fromHistory) {
     if (!fromHistory && api.platform === 'web' && history.state && history.state.pr === 'detail') history.back();
     stopAudio();
-    drawer.classList.remove('open');
+    drawer.classList.remove('open', 'entering');
     drawer.setAttribute('aria-hidden', 'true');
-    backdrop.hidden = true;
+    // Hintergrund blendet mit der Schublade aus statt schlagartig zu verschwinden
+    backdrop.classList.add('closing');
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => { backdrop.hidden = true; backdrop.classList.remove('closing'); }, 260);
     currentId = null;
     loadToken++;
     PR.albumInfo.close();
@@ -106,7 +117,7 @@
     if (dx > window.innerWidth * 0.33 || (fast && dx > 40)) {
       drawer.style.transform = 'translateX(100%)';
       backdrop.style.opacity = '0';
-      setTimeout(() => { PR.closeDetail(); drawer.style.transform = ''; drawer.style.transition = ''; backdrop.style.opacity = ''; backdrop.style.transition = ''; }, 220);
+      setTimeout(() => { PR.closeDetail(); backdrop.hidden = true; backdrop.classList.remove('closing'); drawer.style.transform = ''; drawer.style.transition = ''; backdrop.style.opacity = ''; backdrop.style.transition = ''; }, 220);
     } else {
       drawer.style.transform = '';
       backdrop.style.opacity = '';
@@ -216,6 +227,7 @@
     $('#d-fav2').onclick = () => $('#d-fav').click();
     $('#d-fav').onclick = () => {
       const fav = PR.toggleFavorite(r.id);
+      if (fav) ['#d-fav', '#d-fav2'].forEach((s) => { const b = $(s); if (b) b.classList.add('pop'); });
       PR.toast(fav ? 'Als Liebling markiert.' : 'Kein Liebling mehr.');
     };
     $('#d-edit').onclick = () => PR.openForm(r.id);
