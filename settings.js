@@ -19,6 +19,16 @@
     const m = PR.openModal(`
       <div class="modal-head"><h2>Einstellungen</h2><button class="close-x" data-close aria-label="Schließen">×</button></div>
       <div class="modal-body">
+        <section class="settings-section" id="st-display">
+          <h3>Darstellung</h3>
+          <p>Gilt für dieses Gerät. Die Änderung ist sofort zu sehen.</p>
+          <div class="fs-choices" role="group" aria-label="Schriftgröße">
+            <button data-fs="1"><b style="font-size:20px">Aa</b>Normal</button>
+            <button data-fs="2"><b style="font-size:25px">Aa</b>Groß</button>
+            <button data-fs="3"><b style="font-size:30px">Aa</b>Sehr groß</button>
+          </div>
+          <button class="switch-row" id="st-contrast"><span><strong>Kräftigere Farben</strong><small>Hellere Schrift und deutlichere Rahmen – leichter zu lesen</small></span><i aria-hidden="true"></i></button>
+        </section>
         <section class="settings-section" id="st-sync"></section>
         <section class="settings-section desktop-only">
           <h3>Hier liegt die Sammlung</h3>
@@ -87,6 +97,14 @@
       $('#st-lastfm-state', m).textContent = v ? '✓ Schlüssel gespeichert.' : 'Schlüssel entfernt.';
       PR.toast(v ? 'Last.fm-Schlüssel gespeichert.' : 'Last.fm-Schlüssel entfernt.');
     };
+    const renderDisplay = () => {
+      const d = PR.display.get();
+      m.querySelectorAll('[data-fs]').forEach((b) => b.setAttribute('aria-pressed', String(String(d.fs) === b.dataset.fs)));
+      $('#st-contrast', m).setAttribute('aria-pressed', String(d.contrast));
+    };
+    m.querySelectorAll('[data-fs]').forEach((b) => (b.onclick = () => { PR.display.set({ fs: parseInt(b.dataset.fs, 10) }); renderDisplay(); }));
+    $('#st-contrast', m).onclick = () => { PR.display.set({ contrast: !PR.display.get().contrast }); renderDisplay(); };
+    renderDisplay();
     PR.renderSyncSection($('#st-sync', m));
     if (focusSection === 'lastfm') setTimeout(() => { $('#st-services', m).scrollIntoView({ block: 'center' }); lf.focus(); }, 60);
     $('#st-open', m).onclick = () => api.openDataFolder();
@@ -213,6 +231,8 @@
     PR.openModal(`
       <div class="modal-head"><h2>Kurzanleitung</h2><button class="close-x" data-close aria-label="Schließen">×</button></div>
       <div class="modal-body help">
+        <h3>Schrift zu klein?</h3>
+        <p>Unter <b>Einstellungen → Darstellung</b> die Schrift auf „Groß“ oder „Sehr groß“ stellen. „Kräftigere Farben“ macht blasse Schrift heller. Das gilt jeweils für das Gerät, auf dem man es einstellt.</p>
         <h3>Stöbern</h3>
         <ul>
           <li>Oben ins Suchfeld tippen – Tippfehler und Akzente sind egal („beatels“, „bjork“). Auch <b>Lieder</b> lassen sich suchen („teen spirit“) – die Platte erscheint dann mit ♪ und dem Lied.</li>

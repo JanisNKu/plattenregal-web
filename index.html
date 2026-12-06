@@ -36,8 +36,8 @@
     <div class="top-actions">
       <button class="btn btn-lamp" id="btn-random"><span data-icon="dice"></span>Was hören wir heute?</button>
       <button class="btn btn-soft" id="btn-add"><span data-icon="plus"></span>Platte hinzufügen</button>
-      <button class="btn btn-icon" id="btn-stats" title="Statistik zur Sammlung" aria-label="Statistik"><span data-icon="chart"></span></button>
-      <button class="btn btn-icon" id="btn-settings" title="Speicherort, Sicherungen und Excel" aria-label="Einstellungen"><span data-icon="gear"></span></button>
+      <button class="btn btn-soft" id="btn-stats" title="Statistik zur Sammlung"><span data-icon="chart"></span><span class="lbl">Statistik</span></button>
+      <button class="btn btn-soft" id="btn-settings" title="Schriftgröße, Speicherort, Sicherungen und Excel"><span data-icon="gear"></span><span class="lbl">Einstellungen</span></button>
     </div>
   </header>
 
@@ -91,13 +91,13 @@
         <div class="listbar-left">
           <button class="btn btn-soft btn-sm" id="btn-filter"><span data-icon="select"></span>Filter <span id="btn-filter-n"></span></button>
           <p class="result-count" id="result-count" aria-live="polite"></p>
-          <button class="btn btn-reset btn-sm" id="f-reset" hidden title="Suche und alle Filter zurücksetzen"><span data-icon="restore"></span>Filter zurücksetzen</button>
+          <button class="btn btn-reset btn-sm" id="f-reset" hidden title="Suche und alle Filter zurücksetzen"><span data-icon="restore"></span>Alle Filter aufheben</button>
         </div>
         <div class="listbar-right">
         <button class="btn btn-ghost btn-sm" id="btn-select" aria-pressed="false" title="Mehrere Platten auswählen und gemeinsam bearbeiten"><span data-icon="select"></span><span class="lbl">Auswählen</span></button>
         <div class="seg seg-sm" role="group" aria-label="Darstellung">
-          <button id="view-cards" aria-pressed="true" title="Karten mit Cover" aria-label="Karten"><span data-icon="grid"></span></button>
-          <button id="view-list" aria-pressed="false" title="Kompakte Liste" aria-label="Liste"><span data-icon="list"></span></button>
+          <button id="view-cards" aria-pressed="true" title="Karten mit Cover"><span data-icon="grid"></span><span class="lbl">Karten</span></button>
+          <button id="view-list" aria-pressed="false" title="Kompakte Liste"><span data-icon="list"></span><span class="lbl">Liste</span></button>
         </div>
         <label class="sort">
           <span>Sortieren:</span>

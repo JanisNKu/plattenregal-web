@@ -196,8 +196,8 @@
         <div class="sleeve-top">
           <span class="sleeve-year">${r.year || 'Jahr unbekannt'}</span>
           <div style="display:flex;gap:8px">
-            <button class="icon-round ${r.favorite ? 'fav' : ''}" id="d-fav" title="${r.favorite ? 'Kein Liebling mehr' : 'Als Liebling markieren'}" aria-pressed="${!!r.favorite}">${r.favorite ? PR.icons.heartFill : PR.icons.heart}</button>
-            <button class="icon-round" id="d-close" title="Schließen" aria-label="Schließen">${PR.icons.close}</button>
+            <button class="icon-round labeled ${r.favorite ? 'fav' : ''}" id="d-fav" title="${r.favorite ? 'Kein Liebling mehr' : 'Als Liebling markieren'}" aria-pressed="${!!r.favorite}">${r.favorite ? PR.icons.heartFill : PR.icons.heart}<span>${r.favorite ? 'Liebling' : 'Als Liebling'}</span></button>
+            <button class="icon-round labeled" id="d-close" title="Schließen">${PR.icons.close}<span>Schließen</span></button>
           </div>
         </div>
         <div class="sleeve-main">

@@ -894,7 +894,7 @@
         <button data-more="stats"><span data-icon="chart"></span><span><strong>Statistik</strong><small>Genres, Jahrzehnte, Top-Interpreten</small></span></button>
         <button data-more="select"><span data-icon="select"></span><span><strong>Mehrere auswählen</strong><small>Gemeinsam bearbeiten oder löschen</small></span></button>
         <button data-more="view"><span data-icon="${state.view === 'list' ? 'grid' : 'list'}"></span><span><strong>${state.view === 'list' ? 'Als Karten zeigen' : 'Als Liste zeigen'}</strong><small>Ansicht wechseln</small></span></button>
-        <button data-more="settings"><span data-icon="gear"></span><span><strong>Einstellungen</strong><small>Verbindung, Last.fm</small></span></button>
+        <button data-more="settings"><span data-icon="gear"></span><span><strong>Einstellungen</strong><small>Schriftgröße, Farben, Verbindung</small></span></button>
         <button data-more="help"><span data-icon="help"></span><span><strong>Kurzanleitung</strong><small>So funktioniert das Plattenregal</small></span></button>
       </div>
       <div class="modal-foot"><button class="btn btn-ghost" data-close>Schließen</button></div>`, { size: 'narrow', label: 'Mehr' });
@@ -1072,4 +1072,6 @@
   }
   PR.start = start;
   window.addEventListener('DOMContentLoaded', () => start().catch((e) => PR.toast('Fehler beim Laden: ' + e.message, { error: true, duration: 20000 })));
+  // Auf dem iPhone ist das Suchfeld schmal – kurzer, vollständig lesbarer Platzhalter
+  if (window.matchMedia('(max-width: 760px)').matches) { const si = document.getElementById('search'); if (si) si.placeholder = 'Platte, Interpret oder Lied …'; }
 })();

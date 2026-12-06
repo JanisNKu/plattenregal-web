@@ -3,6 +3,29 @@
   'use strict';
   const PR = (window.PR = window.PR || {});
 
+  // Darstellung (je Gerät): Schriftgröße 1–3 und kräftige Farben
+  PR.display = {
+    get() {
+      let fs = 1, contrast = false;
+      try { fs = parseInt(localStorage.getItem('pr-fs'), 10) || 1; contrast = localStorage.getItem('pr-contrast') === '1'; } catch (e) { /* kein Speicher */ }
+      return { fs: Math.min(3, Math.max(1, fs)), contrast };
+    },
+    apply() {
+      const d = PR.display.get(), h = document.documentElement;
+      h.classList.remove('fs-1', 'fs-2', 'fs-3');
+      h.classList.add('fs-' + d.fs);
+      h.classList.toggle('contrast', d.contrast);
+    },
+    set(patch) {
+      try {
+        if (patch.fs !== undefined) localStorage.setItem('pr-fs', String(patch.fs));
+        if (patch.contrast !== undefined) localStorage.setItem('pr-contrast', patch.contrast ? '1' : '0');
+      } catch (e) { /* kein Speicher */ }
+      PR.display.apply();
+    }
+  };
+  PR.display.apply();
+
   const S = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
   PR.icons = {
     search: S('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
@@ -111,7 +134,7 @@
     // Meldung gleitet heraus statt schlagartig zu verschwinden
     const leave = () => { if (t.classList.contains('out')) return; t.classList.add('out'); setTimeout(() => t.remove(), 220); };
     box.appendChild(t);
-    setTimeout(leave, opts.duration || (opts.action ? 7000 : 3200));
+    setTimeout(leave, opts.duration || (opts.action ? 10000 : 5000));
   };
 
   /* ---------- Dialoge ---------- */
