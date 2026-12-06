@@ -18,6 +18,7 @@
   PR.drawerOpen = () => drawer.classList.contains('open');
 
   let closeTimer = 0, enterTimer = 0;
+  const STANDALONE = !!(window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
   PR.openDetail = function (id, opts = {}) {
     const r = PR.byId(id);
     if (!r) return;
@@ -56,7 +57,9 @@
     const wasOpen = drawer.classList.contains('open');
     backdrop.hidden = false;
     drawer.setAttribute('aria-hidden', 'false');
-    if (api.platform === 'web' && !(history.state && history.state.pr === 'detail')) history.pushState({ pr: 'detail' }, '');
+    // Im Safari-Tab: Zurück-Wischen des Browsers schließt die Platte. Als App auf dem Home-Bildschirm NICHT –
+    // dort zeigt iOS sonst beim Wischen alte Standbilder; das Zurück-Wischen übernimmt die App selbst (siehe unten).
+    if (api.platform === 'web' && !STANDALONE && !(history.state && history.state.pr === 'detail')) history.pushState({ pr: 'detail' }, '');
     // Hülle, Titel und Abschnitte kommen beim Öffnen leicht nacheinander herein
     clearTimeout(enterTimer);
     drawer.classList.toggle('entering', !wasOpen);
@@ -83,7 +86,7 @@
   backdrop.addEventListener('click', () => PR.closeDetail());
 
   // iPhone: vom linken Rand nach rechts wischen schließt die Platte – wie „Zurück“ in iPhone-Apps
-  const EDGE = 32;
+  const EDGE = 44;
   let sx = 0, sy = 0, dx = 0, st = 0, edge = false, dragging = false;
   drawer.addEventListener('touchstart', (e) => {
     if (e.touches.length !== 1 || window.innerWidth > 760 || !PR.drawerOpen()) return;

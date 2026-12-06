@@ -134,7 +134,8 @@
     modalClose = opts.onClose || null;
     modal.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => PR.closeModal()));
     const focus = modal.querySelector('[autofocus]') || modal.querySelector('input, select, textarea, button.btn-primary, button');
-    if (focus) setTimeout(() => focus.focus(), 30);
+    // preventScroll: Das Blatt gleitet gerade erst herein – sonst schiebt iOS die ganze Seite hoch
+    if (focus) setTimeout(() => focus.focus({ preventScroll: true }), 30);
     return modal;
   };
   PR.closeModal = function (instant) {

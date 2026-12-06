@@ -224,6 +224,12 @@
   }
   document.addEventListener('focusout', (e) => { if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) resetViewport(); });
   if (window.visualViewport) window.visualViewport.addEventListener('resize', resetViewport);
+  // Die Seite selbst scrollt nie (alles liegt in festen Bereichen). Ist sie trotzdem verschoben und
+  // wird gerade nicht getippt, sofort zurück – sonst schauen versteckte Blätter unten heraus.
+  const typing = () => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
+  window.addEventListener('scroll', () => { if (!typing()) resetViewport(); }, { passive: true });
+  document.addEventListener('scroll', (e) => { if (e.target === document.body && document.body.scrollTop) document.body.scrollTop = 0; }, { passive: true, capture: true });
+  if (window.visualViewport) window.visualViewport.addEventListener('scroll', () => { if (!typing()) resetViewport(); });
   window.addEventListener('orientationchange', resetViewport);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resetViewport(); });
 

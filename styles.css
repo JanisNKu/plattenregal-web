@@ -1091,3 +1091,20 @@ html:not([data-env="web"]) .web-only { display: none !important; }
 .card-spot { margin: 4px 0 0; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--amber-soft); white-space: nowrap; overflow: hidden; }
 .card-spot svg { width: 14px; height: 14px; flex: none; }
 .card-spot span { overflow: hidden; text-overflow: ellipsis; }
+
+/* ================= Versteckte Blätter wirklich unsichtbar ================= */
+/* Verschiebt iOS die Seite (z. B. nach der Tastatur), darf das zugeklappte Filter-Blatt oder die
+   geschlossene Platte nicht am Rand herausschauen. Unsichtbar erst nach dem Zuklappen. */
+.drawer { visibility: hidden; transition: transform .28s cubic-bezier(.2, .8, .2, 1), visibility 0s linear .3s; }
+.drawer.open { visibility: visible; transition: transform .28s cubic-bezier(.2, .8, .2, 1), visibility 0s; }
+@media (max-width: 760px) {
+  .sidebar { visibility: hidden; transition: transform .28s cubic-bezier(.2, .8, .2, 1), visibility 0s linear .3s; }
+  .sidebar.open { visibility: visible; transition: transform .28s cubic-bezier(.2, .8, .2, 1), visibility 0s; }
+}
+@media (min-width: 761px) { .sidebar { visibility: visible; } }
+
+/* Zufall: Mittelloch genau in der Mitte der Platte, Jahreszahl darüber */
+.label::after { position: absolute; top: 50%; left: 50%; margin: 0; transform: translate(-50%, -50%); }
+.label #r-year { transform: translateY(-15px); }
+/* iPhone: Der Körper der Seite selbst darf nie scrollen (sonst rutscht alles nach oben weg) */
+@media (max-width: 760px) { body { overflow: clip; } }
