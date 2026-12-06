@@ -143,6 +143,17 @@
     PR.albumInfo.refresh();
   };
 
+  /** Kleines Abbild des Regals: alle Reihen übereinander, die Platte als leuchtende Markierung. */
+  PR.shelfMapHtml = function (spot) {
+    const rows = spot.rows.map((row, i) => {
+      const here = i === spot.rowIdx;
+      const label = esc((row.name || 'Regal').split(' · ')[0]);
+      const mark = here ? `<span class="sm-mark" style="left:${(spot.frac * 100).toFixed(1)}%"></span>` : '';
+      return `<div class="sm-row${here ? ' here' : ''}"><span class="sm-label">${label}</span><div class="sm-board"><span class="sm-spines"></span>${mark}</div></div>`;
+    }).join('');
+    return `<div class="shelf-map" aria-hidden="true">${rows}</div>`;
+  };
+
   function renderInfo() {
     const r = PR.byId(currentId);
     if (!r) return;
@@ -154,10 +165,22 @@
     const idx = order.findIndex((x) => x.id === r.id);
     const before = order[idx - 1], after = order[idx + 1];
     const neighbour = (x) => x ? `„${esc(x.album)}“ <span class="muted">(${esc(x.artist)})</span>` : '';
-    let shelfText = `Platz <strong>${idx + 1}</strong> von ${order.length}`;
-    if (before && after) shelfText += ` – zwischen ${neighbour(before)} und ${neighbour(after)}`;
-    else if (before) shelfText += ` – ganz am Ende, nach ${neighbour(before)}`;
-    else if (after) shelfText += ` – ganz am Anfang, vor ${neighbour(after)}`;
+    const prevTools = $('#d-info .shelf-tools');
+    const toolsOpen = !!(prevTools && prevTools.open && prevTools.dataset.id === r.id);
+    const spot = r.wish ? null : PR.shelfSpot(r);
+    const shelfMap = spot ? PR.shelfMapHtml(spot) : '';
+    let spotText = '', nearText = '';
+    if (spot) {
+      const rowName = spot.row.name;
+      spotText = rowName
+        ? `<strong>${esc(rowName)}</strong> – die <strong>${spot.pos}.</strong> Platte von links (von ${spot.count}), ${spot.where}`
+        : `Platz <strong>${spot.index + 1}</strong> von ${spot.total}, ${spot.where}`;
+      const parts = [];
+      parts.push(before && spot.pos > 1 ? `links daneben ${neighbour(before)}` : 'ganz am Anfang der Reihe');
+      parts.push(after && spot.pos < spot.count ? `rechts daneben ${neighbour(after)}` : 'ganz am Ende der Reihe');
+      nearText = parts.join(' · ');
+      nearText = nearText.charAt(0).toUpperCase() + nearText.slice(1);
+    }
 
     $('#d-info').innerHTML = `
       <div class="d-topbar">
@@ -188,6 +211,23 @@
         ${r.status === 'Prüfen' && !r.wish ? '<button class="btn btn-soft btn-sm" id="d-checked"><span data-icon="flag"></span>Geprüft – passt so</button>' : ''}
         <button class="btn btn-ghost btn-sm" id="d-delete"><span data-icon="trash"></span>Löschen</button>
       </div>
+      <div class="section shelf-section"${r.wish ? ' hidden' : ''}>
+        <h3>Wo steht sie im Regal?</h3>
+        <div class="shelf-box">
+          ${shelfMap}
+          <p class="spot-main">${spotText}</p>
+          <p class="spot-near">${nearText}</p>
+          <details class="shelf-tools" data-id="${esc(r.id)}"${toolsOpen ? ' open' : ''}>
+            <summary>Im Regal umstellen …</summary>
+            <div class="shelf-move">
+              <button class="btn btn-soft btn-sm" id="d-move-prev" ${before ? '' : 'disabled'} title="Mit der Platte davor tauschen">◀ Eins nach links</button>
+              <button class="btn btn-soft btn-sm" id="d-move-next" ${after ? '' : 'disabled'} title="Mit der Platte danach tauschen">Eins nach rechts ▶</button>
+              <button class="btn btn-ghost btn-sm" id="d-move-to">Einsortieren hinter …</button>
+            </div>
+            <button class="link-btn" id="d-section">${r.shelf ? 'Hier beginnt eine neue Reihe …' : 'Hier beginnt eine Regalreihe …'}</button>
+          </details>
+        </div>
+      </div>
       <div class="section">
         <h3>Unsere Bewertung</h3>
         <div class="rate" id="d-rate" role="group" aria-label="Bewertung">${[1, 2, 3, 4, 5].map((n) => `<button data-rate="${n}" class="${(r.rating || 0) >= n ? 'on' : ''}" title="${n} von 5 Sternen" aria-label="${n} Sterne">★</button>`).join('')}</div>
@@ -208,18 +248,6 @@
           <dt>Status</dt><dd class="${r.status === 'Prüfen' ? 'check' : ''}">${r.status === 'Prüfen' ? 'Prüfen' : 'Erfasst'}</dd>
           ${r.addedAt ? `<dt>Hinzugefügt</dt><dd>${PR.formatDate(r.addedAt)}</dd>` : ''}
         </dl>
-      </div>
-      <div class="section"${r.wish ? ' hidden' : ''}>
-        <h3>Platz im Regal</h3>
-        <div class="shelf-box">
-          <p>${r.shelf ? `Abschnitt <strong>${esc(r.shelf)}</strong> · ` : ''}${shelfText}</p>
-          <div class="shelf-move">
-            <button class="btn btn-soft btn-sm" id="d-move-prev" ${before ? '' : 'disabled'} title="Mit der Platte davor tauschen">◀ Eins nach vorn</button>
-            <button class="btn btn-soft btn-sm" id="d-move-next" ${after ? '' : 'disabled'} title="Mit der Platte danach tauschen">Eins nach hinten ▶</button>
-            <button class="btn btn-ghost btn-sm" id="d-move-to">Einsortieren hinter …</button>
-          </div>
-          <button class="link-btn" id="d-section">${r.shelf ? 'Hier beginnt ein neuer Abschnitt …' : 'Hier beginnt ein Regalabschnitt …'}</button>
-        </div>
       </div>`;
     PR.fillIcons($('#d-info'));
     $('#d-close').onclick = () => PR.closeDetail();
@@ -302,10 +330,10 @@
     const sections = [];
     for (const x of PR.shelfOrder()) if (x.shelf && !sections.includes(x.shelf)) sections.push(x.shelf);
     const m = PR.openModal(`
-      <div class="modal-head"><h2>Regalabschnitt festlegen</h2><button class="close-x" data-close aria-label="Schließen">×</button></div>
+      <div class="modal-head"><h2>Neue Regalreihe beginnen</h2><button class="close-x" data-close aria-label="Schließen">×</button></div>
       <div class="modal-body">
-        <p>Ab „${esc(r.album)}“ gehören alle folgenden Platten zu diesem Abschnitt – bis dort, wo der nächste Abschnitt beginnt.</p>
-        <label class="field full"><span>Name des Abschnitts (z. B. „Fach 3“ oder „Wohnzimmer links“)</span>
+        <p>Ab „${esc(r.album)}“ gehören alle folgenden Platten zu dieser Reihe – bis dort, wo die nächste Reihe beginnt.</p>
+        <label class="field full"><span>Name der Reihe (z. B. „Reihe 4 · Boden“ oder „Wohnzimmer links“)</span>
           <input id="sec-name" list="sec-list" value="" autofocus autocomplete="off">
           <datalist id="sec-list">${sections.map((s) => `<option value="${esc(s)}">`).join('')}</datalist>
         </label>

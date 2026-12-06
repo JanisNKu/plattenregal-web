@@ -1043,3 +1043,38 @@ html:not([data-env="web"]) .web-only { display: none !important; }
 @keyframes sheetUp { from { transform: translateY(100%); } }
 @keyframes sheetDown { to { transform: translateY(100%); } }
 @keyframes tabBounce { 40% { transform: translateY(-3px) scale(1.1); } }
+
+/* ================= Wo steht die Platte? Kleines Regal-Abbild ================= */
+.shelf-map { display: grid; gap: 7px; margin: 2px 0 12px; }
+.sm-row { display: grid; grid-template-columns: 58px 1fr; align-items: end; gap: 10px; opacity: .42; transition: opacity .3s ease; }
+.sm-row.here { opacity: 1; }
+.sm-label { font-size: 12px; font-weight: 700; letter-spacing: .4px; color: var(--cream-mute); padding-bottom: 3px; white-space: nowrap; }
+.sm-row.here .sm-label { color: var(--amber-soft); }
+.sm-board { position: relative; height: 26px; border-bottom: 3px solid rgba(246, 234, 214, 0.55); border-radius: 0 0 2px 2px; }
+.sm-spines {
+  position: absolute; inset: 3px 0 0 0;
+  background: repeating-linear-gradient(90deg,
+    rgba(246, 234, 214, 0.30) 0 2px, transparent 2px 4px,
+    rgba(246, 234, 214, 0.16) 4px 5px, transparent 5px 7px,
+    rgba(246, 234, 214, 0.24) 7px 8px, transparent 8px 10px);
+}
+.sm-mark {
+  position: absolute; bottom: -3px; width: 6px; height: 36px; margin-left: -3px; border-radius: 3px 3px 0 0;
+  background: linear-gradient(180deg, #ffd08a, #e39a3e);
+  box-shadow: 0 0 0 2px rgba(27, 19, 14, 0.8), 0 0 14px rgba(240, 170, 80, 0.75);
+  animation: markGlow 2.4s ease-in-out infinite;
+}
+.drawer.entering .sm-mark { animation: markDrop .6s var(--ease-spring) .35s both, markGlow 2.4s ease-in-out 1s infinite; }
+@keyframes markGlow { 50% { box-shadow: 0 0 0 2px rgba(27, 19, 14, 0.8), 0 0 22px rgba(240, 170, 80, 1); } }
+@keyframes markDrop { from { opacity: 0; transform: translateY(-14px); } }
+.shelf-box .spot-main { font-size: 15px; color: var(--cream); margin-bottom: 4px; }
+.shelf-box .spot-near { font-size: 13.5px; }
+.shelf-tools summary { cursor: pointer; color: var(--cream-mute); font-size: 13.5px; font-weight: 600; padding: 4px 0; list-style-position: inside; }
+.shelf-tools summary:hover { color: var(--cream); }
+.shelf-tools[open] summary { margin-bottom: 6px; }
+@media (max-width: 760px) {
+  .sm-row { grid-template-columns: 50px 1fr; gap: 8px; }
+}
+.card-spot { margin: 4px 0 0; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--amber-soft); white-space: nowrap; overflow: hidden; }
+.card-spot svg { width: 14px; height: 14px; flex: none; }
+.card-spot span { overflow: hidden; text-overflow: ellipsis; }

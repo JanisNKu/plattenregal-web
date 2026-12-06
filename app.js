@@ -104,6 +104,7 @@
       status: 'Erfasst', shelf: '', favorite: false, rating: 0, memo: ''
     }, rec, { addedAt: now, updatedAt: now });
     if (!r.wish && (r.position === undefined || r.position === null)) r.position = PR.suggestPosition(r.artist);
+    fitShelf(r, rec.shelf);
     state.doc.records.push(r);
     if (state.doc.deleted) delete state.doc.deleted[r.id];
     afterChange(silent);
@@ -113,7 +114,11 @@
   PR.updateRecord = function (id, patch, silent) {
     const r = PR.byId(id);
     if (!r) return null;
+    const oldShelf = r.shelf || '';
     Object.assign(r, patch);
+    // Reihen bleiben lückenlos: neue Reihe → ans Ende dieser Reihe, neuer Platz → Reihe von dort übernehmen
+    if ('shelf' in patch && (patch.shelf || '') !== oldShelf) fitShelf(r, patch.shelf || '');
+    else if ('position' in patch || patch.wish === false) fitShelf(r, '');
     touch(r);
     afterChange(silent);
     return r;
@@ -190,8 +195,61 @@
     return (a + b) / 2;
   };
 
+  /** Reihe (Regalabschnitt), in die eine Platte an dieser Stelle fällt: die der Platte links davon. */
+  function sectionAtPosition(pos, ignoreId) {
+    const order = PR.shelfOrder().filter((x) => x.id !== ignoreId);
+    let prev = null;
+    for (const x of order) { if ((x.position || 0) < pos) prev = x; else break; }
+    return ((prev || order[0]) || {}).shelf || '';
+  }
+
+  /** Platz direkt hinter der letzten Platte einer Reihe. */
+  function endOfSection(name, ignoreId) {
+    const order = PR.shelfOrder().filter((x) => x.id !== ignoreId);
+    let li = -1;
+    order.forEach((x, i) => { if ((x.shelf || '') === name) li = i; });
+    if (li < 0) return null;
+    const a = order[li].position || 0;
+    const b = order[li + 1] ? order[li + 1].position : a + 2;
+    return (a + b) / 2;
+  }
+
+  /** Platz und Reihe einer Platte zueinander passend machen. */
+  function fitShelf(r, wanted) {
+    if (r.wish || r.position === undefined || r.position === null) return;
+    const known = new Set(PR.records().filter((x) => x.id !== r.id).map((x) => x.shelf || ''));
+    if (wanted && !known.has(wanted)) { r.shelf = wanted; return; } // ganz neuer Name: so lassen
+    if (wanted && sectionAtPosition(r.position, r.id) !== wanted) {
+      const p = endOfSection(wanted, r.id);
+      if (p !== null) r.position = p;
+    }
+    r.shelf = sectionAtPosition(r.position, r.id);
+  }
+
   PR.shelfOrder = function () {
     return PR.records().sort((a, b) => (a.position || 0) - (b.position || 0));
+  };
+
+  /**
+   * Wo steht die Platte? Reihen = Regalabschnitte in Regal-Reihenfolge.
+   * Liefert Reihe, Platz von links in der Reihe und eine grobe Ortsangabe.
+   */
+  PR.shelfSpot = function (r) {
+    const order = PR.shelfOrder();
+    const rows = [];
+    for (const x of order) {
+      const name = x.shelf || '';
+      if (!rows.length || rows[rows.length - 1].name !== name) rows.push({ name, count: 0, ids: [] });
+      const row = rows[rows.length - 1];
+      row.count++; row.ids.push(x.id);
+    }
+    const rowIdx = rows.findIndex((row) => row.ids.includes(r.id));
+    if (rowIdx < 0) return null;
+    const row = rows[rowIdx];
+    const pos = row.ids.indexOf(r.id) + 1;
+    const frac = (pos - 0.5) / row.count;
+    const where = frac < 0.12 ? 'ganz links' : frac < 0.38 ? 'im linken Teil' : frac < 0.62 ? 'etwa in der Mitte' : frac < 0.88 ? 'im rechten Teil' : 'ganz rechts';
+    return { rows, rowIdx, row, pos, count: row.count, frac, where, index: order.findIndex((x) => x.id === r.id), total: order.length };
   };
 
   /** Platte im Regal vor oder hinter eine andere stellen. */
@@ -377,6 +435,7 @@
         <p class="card-artist">${esc(r.artist)}</p>
         <p class="card-meta"><span class="gdot"></span><span>${esc(meta)}</span></p>
         ${r.rating ? `<p class="card-rating">${PR.starsHtml(r.rating)}</p>` : ''}
+        ${spotMap && spotMap.has(r.id) ? `<p class="card-spot" title="Hier steht sie im Regal">${PR.icons.shelf}<span>${esc(spotMap.get(r.id))}</span></p>` : ''}
         ${songHit.has(r.id) ? `<p class="card-song" title="Lied auf dieser Platte">♪ ${esc(songHit.get(r.id))}</p>` : ''}
       </div>
     </div>`;
@@ -435,8 +494,23 @@
     gridAnimTimer = setTimeout(() => grid.classList.remove('entering'), 900);
   }
 
+  /** Beim Suchen: Regal-Ort jeder Platte („Reihe 2 · 3. von links“) direkt auf der Karte. */
+  let spotMap = null;
+  function buildSpotMap() {
+    if (!state.filters.q || state.mode !== 'regal') return null;
+    const m = new Map();
+    let name = null, n = 0;
+    for (const x of PR.shelfOrder()) {
+      if ((x.shelf || '') !== name) { name = x.shelf || ''; n = 0; }
+      n++;
+      m.set(x.id, name ? `${name.split(' · ')[0]} · ${n}. von links` : `Platz ${n}`);
+    }
+    return m;
+  }
+
   function renderGrid(list) {
     const grid = $('#grid');
+    spotMap = buildSpotMap();
     const asList = state.view === 'list';
     grid.className = asList ? 'grid as-list' : 'grid';
     let html = '';
