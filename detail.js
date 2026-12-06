@@ -143,15 +143,17 @@
     PR.albumInfo.refresh();
   };
 
-  /** Kleines Abbild des Regals: alle Reihen übereinander, die Platte als leuchtende Markierung. */
+  /**
+   * Kleines Abbild des echten Regals: weißer, hochkanter Schrank mit den Reihen als Fächer übereinander,
+   * die Platten als Rücken – die gesuchte leuchtet an ihrer Stelle.
+   */
   PR.shelfMapHtml = function (spot) {
     const rows = spot.rows.map((row, i) => {
       const here = i === spot.rowIdx;
-      const label = esc((row.name || 'Regal').split(' · ')[0]);
       const mark = here ? `<span class="sm-mark" style="left:${(spot.frac * 100).toFixed(1)}%"></span>` : '';
-      return `<div class="sm-row${here ? ' here' : ''}"><span class="sm-label">${label}</span><div class="sm-board"><span class="sm-spines"></span>${mark}</div></div>`;
+      return `<div class="sm-fach${here ? ' here' : ''}"><span class="sm-spines"></span>${mark}</div>`;
     }).join('');
-    return `<div class="shelf-map" aria-hidden="true">${rows}</div>`;
+    return `<div class="shelf-map" aria-hidden="true" style="--rows:${spot.rows.length}">${rows}</div>`;
   };
 
   function renderInfo() {
@@ -215,6 +217,7 @@
         <h3>Wo steht sie im Regal?</h3>
         <div class="shelf-box">
           ${shelfMap}
+          <div class="spot-text">
           <p class="spot-main">${spotText}</p>
           <p class="spot-near">${nearText}</p>
           <details class="shelf-tools" data-id="${esc(r.id)}"${toolsOpen ? ' open' : ''}>
@@ -226,6 +229,7 @@
             </div>
             <button class="link-btn" id="d-section">${r.shelf ? 'Hier beginnt eine neue Reihe …' : 'Hier beginnt eine Regalreihe …'}</button>
           </details>
+          </div>
         </div>
       </div>
       <div class="section">
