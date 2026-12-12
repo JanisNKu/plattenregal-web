@@ -239,11 +239,16 @@
     $('#sc-manual', m).onclick = () => { PR.closeModal(); PR.openForm(null, { wish: !!asWish }); };
 
     const msg = (t) => { const el = $('#sc-msg', m); if (el) el.textContent = t; };
+    const loading = PR.loadZXing().then(() => true, () => false);
     try {
       const ok = await api.cameraAccess();
       if (!ok) throw new Error('denied');
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
       if (!document.body.contains(m) || !$('#sc-video', m)) { stream.getTracks().forEach((t) => t.stop()); return; }
+      scanStop = () => { stream.getTracks().forEach((t) => t.stop()); scanStop = null; };
+      const ready = await loading;
+      if (!scanStop || !$('#sc-video', m)) { stream.getTracks().forEach((t) => t.stop()); return; }
+      if (!ready) { stopCamera(); msg('Der Strichcode-Leser konnte nicht geladen werden. Die Zahl lässt sich unten eintippen.'); return; }
       const hints = new Map();
       const F = window.ZXing.BarcodeFormat;
       hints.set(window.ZXing.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E]);

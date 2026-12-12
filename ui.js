@@ -3,6 +3,22 @@
   'use strict';
   const PR = (window.PR = window.PR || {});
 
+  /** Großen Baustein erst laden, wenn er gebraucht wird. */
+  const scripts = new Map();
+  PR.loadScript = function (src) {
+    if (!scripts.has(src)) {
+      scripts.set(src, new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.onload = () => resolve();
+        s.onerror = () => { scripts.delete(src); s.remove(); reject(new Error('Baustein konnte nicht geladen werden.')); };
+        s.src = src;
+        document.head.appendChild(s);
+      }));
+    }
+    return scripts.get(src);
+  };
+  PR.loadZXing = () => PR.loadScript('vendor/zxing.min.js').then(() => window.ZXing);
+
   // Darstellung (je Gerät): Schriftgröße 1–3 und kräftige Farben
   PR.display = {
     get() {

@@ -77,23 +77,47 @@
   }
 
   let config = null;   // { token, owner, repo, branch }
+
+  /** Zugang aus dem Gerätespeicher – damit die Sammlung sofort da ist, ohne aufs Netz zu warten. */
+  async function cachedConfig(key) {
+    const cached = ls.get(CFG_LS);
+    if (!cached) return null;
+    try { return await S.decrypt(S.b64ToBytes(cached), key); } catch { return null; }
+  }
+
+  /** Im Hintergrund prüfen, ob der Zugang noch gilt (neuer GitHub-Schlüssel oder ausgesperrtes Gerät). */
+  async function refreshConfig() {
+    let fresh;
+    try { fresh = await loadConfig(key); } catch (e) {
+      // Am Computer wurde ein neuer Schlüssel erzeugt → neu starten, dann erscheint der Sperrbildschirm
+      if (/passt nicht/.test(e.message)) { ls.del(CFG_LS); location.reload(); }
+      return;
+    }
+    if (JSON.stringify(fresh) === JSON.stringify(config)) return;
+    config = fresh;
+    store = S.createStore({ token: config.token, owner: config.owner, repo: config.repo, branch: config.branch || 'daten', key });
+    syncNow(true);
+  }
+
   async function loadConfig(key) {
     let bytes = null;
     try {
       const res = await window.fetch('config.enc?ts=' + Date.now(), { cache: 'no-store' });
       if (res.ok) {
         bytes = new Uint8Array(await res.arrayBuffer());
-        ls.set(CFG_LS, S.bytesToB64(bytes));
       } else if (res.status === 404) {
         throw new Error('Noch nicht eingerichtet: Am Computer in Plattenregal unter Zahnrad → „iPhone & Abgleich“ verbinden, dann den QR-Code scannen.');
       }
     } catch (e) { if (/eingerichtet/.test(e.message)) throw e; /* offline */ }
+    const fresh = !!bytes;
     if (!bytes) {
       const cached = ls.get(CFG_LS);
       if (!cached) throw new Error('Keine Internetverbindung – zum ersten Öffnen wird Internet gebraucht.');
       bytes = S.b64ToBytes(cached);
     }
-    return S.decrypt(bytes, key);
+    const cfg = await S.decrypt(bytes, key);
+    if (fresh) ls.set(CFG_LS, S.bytesToB64(bytes)); // erst merken, wenn der Schlüssel wirklich passt
+    return cfg;
   }
 
   function lockScreen(message) {
@@ -132,11 +156,14 @@
         try {
           stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
           el.querySelector('.lock-scanner').hidden = false;
+          await window.PR.loadZXing();
           const hints = new Map();
           hints.set(window.ZXing.DecodeHintType.POSSIBLE_FORMATS, [window.ZXing.BarcodeFormat.QR_CODE]);
           reader = new window.ZXing.BrowserMultiFormatReader(hints, 250);
           reader.decodeFromStream(stream, el.querySelector('#lk-video'), (result) => { if (result) accept(result.getText()); });
         } catch {
+          stop();
+          el.querySelector('.lock-scanner').hidden = true;
           el.querySelector('#lk-scan').textContent = 'Kamera nicht verfügbar – Link unten einfügen';
         }
       };
@@ -149,7 +176,9 @@
     for (;;) {
       if (!key) key = await lockScreen(message);
       try {
-        config = await loadConfig(key);
+        config = await cachedConfig(key);
+        if (config) setTimeout(refreshConfig, 1500);
+        else config = await loadConfig(key);
         ls.set(KEY_LS, key);
         return key;
       } catch (e) {
@@ -327,7 +356,19 @@
   };
 
   // App-Gerüst offline verfügbar machen
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  // Die App startet immer sofort aus dem Gerätespeicher; eine neue Version wird im Hintergrund geholt.
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    const hadVersion = !!navigator.serviceWorker.controller;
+    let updated = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { updated = hadVersion; });
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}));
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      const PR = window.PR || {};
+      const busy = !doc || typing() || (PR.modalOpen && PR.modalOpen()) || (PR.drawerOpen && PR.drawerOpen()) || (PR.state && PR.state.selecting);
+      // Neue Version liegt bereit: beim Zurückkommen übernehmen, aber nie mitten in einer Eingabe
+      if (updated && !busy) { location.reload(); return; }
+      navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
+    });
   }
 })();

@@ -29,22 +29,33 @@
     return n.replace(/^(the|a) /, '');
   }
 
-  /** Schlüssel für den Interpreten (für Vergleich, ohne "The"). */
-  function artistKey(artist) {
-    return stripArticle(normalize(artist)).replace(/\b(und|and)\b/g, 'and');
+  /** Ergebnis je Text merken – beim Sortieren und Vergleichen werden dieselben Namen tausendfach gebraucht. */
+  function memo(fn) {
+    const cache = new Map();
+    return (value) => {
+      const key = typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value);
+      let v = cache.get(key);
+      if (v === undefined) {
+        if (cache.size > 20000) cache.clear();
+        v = fn(key);
+        cache.set(key, v);
+      }
+      return v;
+    };
   }
+
+  /** Schlüssel für den Interpreten (für Vergleich, ohne "The"). */
+  const artistKey = memo((artist) => stripArticle(normalize(artist)).replace(/\b(und|and)\b/g, 'and'));
 
   /** Schlüssel für das Album, ohne Zusätze wie (Remastered) oder Deluxe. */
-  function albumKey(album) {
-    let s = String(album || '').replace(/\s*[\(\[][^\)\]]*(remaster|deluxe|edition|anniversary|expanded|version|reissue|bonus)[^\)\]]*[\)\]]/gi, '');
+  const albumKey = memo((album) => {
+    let s = album.replace(/\s*[\(\[][^\)\]]*(remaster|deluxe|edition|anniversary|expanded|version|reissue|bonus)[^\)\]]*[\)\]]/gi, '');
     s = s.replace(/\s+-\s+(single|ep)$/i, '');
     return stripArticle(normalize(s)).replace(/\b(und|and)\b/g, 'and');
-  }
+  });
 
   /** Sortierschlüssel für Interpreten: "The Cure" steht bei C. */
-  function artistSortKey(artist) {
-    return stripArticle(normalize(artist));
-  }
+  const artistSortKey = memo((artist) => stripArticle(normalize(artist)));
 
   function levenshtein(a, b, max) {
     if (a === b) return 0;
@@ -131,6 +142,23 @@
     return score;
   }
 
+  // Aufbereitete Titellisten (bleiben gültig, solange die Liste dieselbe ist)
+  const songCache = new WeakMap();
+  function songIndex(tracklist) {
+    let ix = songCache.get(tracklist);
+    if (!ix || ix.n !== tracklist.length) {
+      const songs = [];
+      for (const t of tracklist) {
+        const title = Array.isArray(t) ? t[0] : t;
+        const n = normalize(title);
+        if (n) songs.push({ title, n, words: n.split(' ').filter((w) => w.length >= 3) });
+      }
+      ix = { n: tracklist.length, songs };
+      songCache.set(tracklist, ix);
+    }
+    return ix.songs;
+  }
+
   /**
    * Lied in der Titelliste einer Platte suchen. Alle Suchwörter müssen im selben Liedtitel stehen
    * (Tippfehler bei längeren Wörtern erlaubt). Liefert den Titel oder null.
@@ -139,16 +167,12 @@
     if (!tracklist || !tracklist.length) return null;
     const tokens = Array.isArray(query) ? query : tokenize(query);
     if (!tokens.length || tokens.join('').length < 3) return null;
-    for (const t of tracklist) {
-      const title = Array.isArray(t) ? t[0] : t;
-      const n = normalize(title);
-      if (!n) continue;
-      const words = n.split(' ');
+    for (const { title, n, words } of songIndex(tracklist)) {
       const ok = tokens.every((tok) => {
         if (n.includes(tok)) return true;
         const tol = tokenTolerance(tok);
         if (!tol) return false;
-        return words.some((w) => w.length >= 3 && (levenshtein(tok, w, tol) <= tol || (w.length > tok.length && levenshtein(tok, w.slice(0, tok.length), tol) <= tol)));
+        return words.some((w) => levenshtein(tok, w, tol) <= tol || (w.length > tok.length && levenshtein(tok, w.slice(0, tok.length), tol) <= tol));
       });
       if (ok) return title;
     }

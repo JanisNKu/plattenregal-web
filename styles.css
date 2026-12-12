@@ -269,11 +269,11 @@ button { cursor: pointer; }
 .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; opacity: 0; transition: opacity .35s ease; }
 .art img.loaded { opacity: 1; }
 .card-marks { position: absolute; z-index: 3; top: 8px; right: 8px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
-.card-marks .badge { background: rgba(20, 12, 6, 0.72); backdrop-filter: blur(3px); }
+.card-marks .badge { background: rgba(20, 12, 6, 0.8); }
 .card-marks .badge-check { background: #f2c27a; color: #3a2408; }
 .card-heart {
   width: 26px; height: 26px; padding: 5px; border-radius: 50%;
-  background: rgba(20, 12, 6, 0.6); color: #ffb8a0; backdrop-filter: blur(3px);
+  background: rgba(20, 12, 6, 0.72); color: #ffb8a0;
 }
 .card:hover .art, .card:focus-visible .art {
   transform: translateY(-4px) rotate(-0.4deg);
@@ -1169,12 +1169,12 @@ html.contrast .btn-ghost { border-color: rgba(246, 234, 214, 0.28); }
 @media (min-width: 761px) {
   .top-actions { flex-wrap: wrap; justify-content: flex-end; }
 }
-@media (min-width: 761px) and (max-width: 1240px) {
+@media (min-width: 761px) and (max-width: 1380px) {
   .topbar { grid-template-columns: auto 1fr; gap: 12px 20px; }
   .topbar .search { grid-column: 1 / -1; grid-row: 2; }
   .top-actions { justify-self: end; }
 }
-@media (min-width: 761px) and (max-width: 1440px) {
+@media (min-width: 761px) and (max-width: 1500px) {
   html.fs-2 .topbar, html.fs-3 .topbar { grid-template-columns: auto 1fr; gap: 12px 20px; }
   html.fs-2 .topbar .search, html.fs-3 .topbar .search { grid-column: 1 / -1; grid-row: 2; }
   html.fs-2 .top-actions, html.fs-3 .top-actions { justify-self: end; }
@@ -1184,3 +1184,23 @@ html.contrast .btn-ghost { border-color: rgba(246, 234, 214, 0.28); }
   html.fs-3 .topbar .search { grid-column: 1 / -1; grid-row: 2; }
   html.fs-3 .top-actions { justify-self: end; }
 }
+
+/* Nichts darf seitlich herausragen – auch nicht bei großer Schrift oder schmalem Fenster */
+.manual-code { flex-wrap: wrap; }
+.manual-code input { flex: 1 1 180px; min-width: 0; }
+.listbar { flex-wrap: wrap; row-gap: 10px; }
+.listbar-left, .listbar-right { flex-wrap: wrap; min-width: 0; }
+.listbar-right { margin-left: auto; }
+.stat-cols > *, .stat-block { min-width: 0; }
+.shelf-tools .btn { white-space: normal; }
+@media (max-width: 760px) {
+  .listbar-right { margin-left: 0; }
+  .vbars { gap: 4px; }
+  .vbar { min-width: 0; font-size: min(calc(14px * var(--fs)), 3.5vw); }
+  .hbar { grid-template-columns: minmax(0, 110px) minmax(0, 1fr) 38px; }
+  .stat-block h3, .stat-list span, .kpi span { overflow-wrap: anywhere; hyphens: auto; }
+  .vbar { letter-spacing: -0.3px; }
+  .hbar > * { min-width: 0; overflow-wrap: anywhere; }
+}
+/* Zufall bei sehr großer Schrift: kleinerer Plattenteller, damit die Knöpfe ohne Rollen zu sehen sind */
+@media (max-width: 760px) { html.fs-3 .turntable { width: 140px; height: 140px; } html.fs-3 .moods .chip { font-size: calc(14px * 1.2); } }

@@ -358,8 +358,13 @@
   };
   PR.SORTS = SORTS;
 
-  function groupOf(r) {
-    if (state.mixedHits) return songHit.has(r.id) ? '♪ In Liedern gefunden' : exactHit.has(r.id) ? 'Treffer' : 'Ähnlich geschrieben';
+  /** Liefert die Funktion, die jeder Platte ihre Überschrift in der Übersicht gibt. */
+  function groupOf() {
+    if (state.mixedHits) return (r) => (songHit.has(r.id) ? '♪ In Liedern gefunden' : exactHit.has(r.id) ? 'Treffer' : 'Ähnlich geschrieben');
+    const hasShelves = state.mode === 'regal' && state.doc.records.some((x) => !x.wish && x.shelf);
+    return (r) => groupName(r, hasShelves);
+  }
+  function groupName(r, hasShelves) {
     switch (state.sort) {
       case 'artist': {
         const c = (L.artistSortKey(r.artist)[0] || '#').toUpperCase();
@@ -372,7 +377,7 @@
       case 'year': case 'year-desc': return L.decadeLabel(L.decadeOf(r.year));
       case 'genre': return r.genre || 'Ohne Genre';
       case 'rating': return r.rating ? '★'.repeat(r.rating) : 'Noch nicht bewertet';
-      case 'shelf': return state.mode === 'regal' && PR.records().some((x) => x.shelf) ? (r.shelf || 'Ohne Abschnitt') : null;
+      case 'shelf': return hasShelves ? (r.shelf || 'Ohne Abschnitt') : null;
       default: return null;
     }
   }
@@ -465,6 +470,7 @@
     const keep = Array.from(el.querySelectorAll('.card-marks, .sel-box'));
     el.innerHTML = artHtml(r, el.classList.contains('row-art') ? 100 : undefined);
     keep.forEach((k) => el.appendChild(k));
+    forgetCard(id);
   };
 
   // Geladene Cover sanft einblenden, fehlerhafte entfernen
@@ -474,6 +480,9 @@
     if (img.tagName !== 'IMG') return;
     // Bild-Netz nicht erreichbar → direkt beim Cover-Archiv laden
     if (img.dataset.orig) { const o = img.dataset.orig; delete img.dataset.orig; img.src = o; return; }
+    // Beim nächsten Zeichnen noch einmal versuchen (z. B. wenn wieder Internet da ist)
+    const item = img.closest('#grid [data-id]');
+    if (item) forgetCard(item.dataset.id);
     if (img.src.startsWith('cover:')) img.remove();
   }, true);
 
@@ -481,14 +490,15 @@
    * Sanftes Hereingleiten der ersten Karten – nur wenn sich die Ansicht wirklich ändert
    * (Regal/Wünsche, Filter, Sortierung, Karten/Liste), nicht beim Tippen in der Suche oder bei Kleinigkeiten.
    */
-  let lastGridKey = null, gridAnimTimer = 0;
+  let lastGridKey = null, gridAnimTimer = 0, animated = [];
   function animateGridEntry(grid) {
     const f = state.filters;
     const key = JSON.stringify([state.mode, state.view, state.sort, [...f.genres], f.style, [...f.decades], [...f.editions], f.shelf, f.fav, f.check, f.dup]);
     if (key === lastGridKey) return;
     lastGridKey = key;
-    const items = grid.querySelectorAll(':scope > .card, :scope > .row:not(.row-head), :scope > .group-head');
-    for (let i = 0; i < items.length && i < 24; i++) items[i].style.setProperty('--i', i);
+    for (const el of animated) el.style.removeProperty('--i');
+    animated = Array.from(grid.children).filter((el) => !el.classList.contains('row-head')).slice(0, 24);
+    animated.forEach((el, i) => el.style.setProperty('--i', i));
     grid.classList.add('entering');
     clearTimeout(gridAnimTimer);
     gridAnimTimer = setTimeout(() => grid.classList.remove('entering'), 900);
@@ -508,29 +518,62 @@
     return m;
   }
 
+  /*
+   * Fertige Karten werden aufgehoben und weiterverwendet: Beim Suchen, Filtern oder Markieren entsteht nur neu,
+   * was sich wirklich geändert hat. Das ist schneller, und geladene Cover blenden nicht jedes Mal neu ein.
+   */
+  const cardCache = new Map();   // Kennung → { html, el }
+  function forgetCard(id) { cardCache.delete('cards|' + id); cardCache.delete('list|' + id); }
+
+  function showItems(grid, items) {
+    const fresh = items.filter((it) => { const c = cardCache.get(it.key); return !c || c.html !== it.html; });
+    if (fresh.length) {
+      const t = document.createElement('template');
+      t.innerHTML = fresh.map((it) => it.html).join('');
+      const els = Array.from(t.content.children);
+      fresh.forEach((it, i) => cardCache.set(it.key, { html: it.html, el: els[i] }));
+    }
+    const wanted = items.map((it) => cardCache.get(it.key).el);
+    const keep = new Set(wanted);
+    for (const el of Array.from(grid.children)) if (!keep.has(el)) el.remove();
+    let at = grid.firstElementChild;
+    for (const el of wanted) {
+      if (el === at) at = at.nextElementSibling;
+      else grid.insertBefore(el, at);
+    }
+    // Karten gelöschter Platten nicht ewig aufheben
+    if (cardCache.size > state.doc.records.length * 2 + 200) {
+      const used = new Set(items.map((it) => it.key));
+      for (const k of Array.from(cardCache.keys())) if (!used.has(k)) cardCache.delete(k);
+    }
+  }
+
   function renderGrid(list) {
     const grid = $('#grid');
     spotMap = buildSpotMap();
     const asList = state.view === 'list';
-    grid.className = asList ? 'grid as-list' : 'grid';
-    let html = '';
+    grid.classList.toggle('as-list', asList);
+    const view = asList ? 'list|' : 'cards|';
+    const items = [];
+    const groupBy = groupOf();
     if (asList && list.length) {
-      html += `<div class="row row-head" aria-hidden="true">${state.selecting ? '<span class="row-sel"></span>' : ''}<span></span><span>Album / Interpret</span><span>Jahr</span><span>Stil</span><span>Ausgabe</span><span>Bewertung</span><span></span></div>`;
+      items.push({ key: 'head', html: `<div class="row row-head" aria-hidden="true">${state.selecting ? '<span class="row-sel"></span>' : ''}<span></span><span>Album / Interpret</span><span>Jahr</span><span>Stil</span><span>Ausgabe</span><span>Bewertung</span><span></span></div>` });
     }
     let lastGroup;
     const groupCounts = new Map();
-    for (const r of list) { const g = groupOf(r); groupCounts.set(g, (groupCounts.get(g) || 0) + 1); }
+    for (const r of list) { const g = groupBy(r); groupCounts.set(g, (groupCounts.get(g) || 0) + 1); }
     const noun = state.mode === 'wunsch' ? ['Wunsch', 'Wünsche'] : ['Platte', 'Platten'];
+    let nGroup = 0;
     for (const r of list) {
-      const g = groupOf(r);
+      const g = groupBy(r);
       if (g !== null && g !== lastGroup) {
         const swatch = state.sort === 'genre' ? `<span class="swatch" style="background:${PR.genreColor(r.genre)}"></span>` : '';
-        html += `<div class="group-head">${swatch}<h3>${esc(g)}</h3><span>${PR.plural(groupCounts.get(g), noun[0], noun[1])}</span></div>`;
+        items.push({ key: 'group|' + nGroup++, html: `<div class="group-head">${swatch}<h3>${esc(g)}</h3><span>${PR.plural(groupCounts.get(g), noun[0], noun[1])}</span></div>` });
         lastGroup = g;
       }
-      html += asList ? rowHtml(r) : cardHtml(r);
+      items.push({ key: view + r.id, html: asList ? rowHtml(r) : cardHtml(r) });
     }
-    grid.innerHTML = html;
+    showItems(grid, items);
     animateGridEntry(grid);
     $('#empty').hidden = list.length > 0;
     const emptyTitle = $('.empty-title');
@@ -722,7 +765,8 @@
 
   function toggleSelect(id) {
     state.selected.has(id) ? state.selected.delete(id) : state.selected.add(id);
-    const el = document.querySelector('[data-id="' + CSS.escape(id) + '"]');
+    const el = document.querySelector('#grid [data-id="' + CSS.escape(id) + '"]');
+    forgetCard(id);
     if (el) {
       el.classList.toggle('selected', state.selected.has(id));
       const box = el.querySelector('.sel-box');

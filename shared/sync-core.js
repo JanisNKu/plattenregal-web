@@ -176,7 +176,7 @@
         let merged = localDoc;
         if (remote.doc) merged = logic.mergeDocs(localDoc, remote.doc);
         const localFp = await fingerprint(localDoc);
-        const mergedFp = await fingerprint(merged);
+        const mergedFp = merged === localDoc ? localFp : await fingerprint(merged);
         const changedLocal = localFp !== mergedFp;
         if (mergedFp === lastFp) return { doc: merged, changedLocal, uploaded: false };
         const r = await push(merged, remote.empty ? null : (remote.commit || lastCommit));
