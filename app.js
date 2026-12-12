@@ -602,7 +602,8 @@
 
     // Sammlung / Wunschliste
     const nWish = PR.wishes().length;
-    $('#mode-regal').setAttribute('aria-pressed', state.mode === 'regal');
+    $('#mode-regal').setAttribute('aria-pressed', state.mode === 'regal' && !f.fav);
+    $('#mode-fav').setAttribute('aria-pressed', state.mode === 'regal' && f.fav);
     $('#mode-wunsch').setAttribute('aria-pressed', state.mode === 'wunsch');
     $('#c-wish').textContent = nWish || '';
     $('#c-regal').textContent = PR.records().length || '';
@@ -649,26 +650,26 @@
     $('#g-shelf').hidden = state.mode === 'wunsch';
 
     // Schnellfilter
-    const favN = base.filter((r) => passes(r, f, 'fav') && r.favorite).length;
+    const favN = PR.records().filter((r) => r.favorite).length;
     const chkN = base.filter((r) => passes(r, f, 'check') && r.status === 'Prüfen').length;
     const dupN = base.filter((r) => passes(r, f, 'dup') && state.dupIds.has(r.id)).length;
     $('#c-fav').textContent = favN || '';
     $('#c-check').textContent = chkN || '';
     $('#c-dup').textContent = dupN || '';
-    $('#f-fav').setAttribute('aria-pressed', f.fav);
     $('#f-check').setAttribute('aria-pressed', f.check);
     $('#f-check').hidden = state.mode === 'wunsch';
     $('#f-dup').setAttribute('aria-pressed', f.dup);
     $('#f-dup').hidden = state.mode === 'wunsch' || (!state.dupIds.size && !f.dup);
 
     $('#f-reset').hidden = !anyFilter() && !state.filters.q;
-    const nF = f.genres.size + (f.style ? 1 : 0) + f.decades.size + f.editions.size + (f.shelf ? 1 : 0) + (f.fav ? 1 : 0) + (f.check ? 1 : 0) + (f.dup ? 1 : 0);
+    const nF = f.genres.size + (f.style ? 1 : 0) + f.decades.size + f.editions.size + (f.shelf ? 1 : 0) + (f.check ? 1 : 0) + (f.dup ? 1 : 0);
     $('#btn-filter-n').textContent = nF ? '(' + nF + ')' : '';
   }
 
+  /** Filter innerhalb der Ansicht („Lieblinge“ ist eine eigene Ansicht, kein Filter). */
   function anyFilter() {
     const f = state.filters;
-    return !!(f.genres.size || f.style || f.decades.size || f.editions.size || f.shelf || f.fav || f.check || f.dup);
+    return !!(f.genres.size || f.style || f.decades.size || f.editions.size || f.shelf || f.check || f.dup);
   }
 
   function renderSelectionBar() {
@@ -698,7 +699,8 @@
     const nRegal = PR.records().length;
     $('#brand-count').textContent = PR.plural(nRegal, 'Platte', 'Platten') + ' im Regal';
     const noun = state.mode === 'wunsch' ? ['Wunsch', 'Wünsche'] : ['Platte', 'Platten'];
-    $('#result-count').innerHTML = list.length === total
+    const onlyFavs = state.mode === 'regal' && state.filters.fav && !anyFilter() && !state.filters.q;
+    $('#result-count').innerHTML = onlyFavs ? `<strong>${list.length}</strong> ${list.length === 1 ? 'Liebling' : 'Lieblinge'}` : list.length === total
       ? `<strong>${state.mode === 'wunsch' ? '' : 'Alle '}${total.toLocaleString('de-DE')}</strong> ${total === 1 ? noun[0] : noun[1]}${state.mode === 'wunsch' ? ' auf der Wunschliste' : ''}`
       : `<strong>${list.length.toLocaleString('de-DE')}</strong> von ${total.toLocaleString('de-DE')} ${noun[1]}`;
     $('#btn-random').disabled = state.mode === 'wunsch' || list.length === 0;
@@ -749,9 +751,10 @@
     } catch {}
   }
 
-  PR.resetFilters = function (alsoSearch) {
+  PR.resetFilters = function (alsoSearch, keepFav) {
     const f = state.filters;
-    f.genres.clear(); f.style = ''; f.decades.clear(); f.editions.clear(); f.shelf = ''; f.fav = false; f.check = false; f.dup = false;
+    f.genres.clear(); f.style = ''; f.decades.clear(); f.editions.clear(); f.shelf = ''; f.check = false; f.dup = false;
+    if (!keepFav) f.fav = false;
     if (alsoSearch) { f.q = ''; $('#search').value = ''; }
     refresh();
   };
@@ -787,8 +790,18 @@
   });
   $('#search-clear').addEventListener('click', () => { $('#search').value = ''; state.filters.q = ''; refresh(); $('#search').focus(); });
 
-  $('#mode-regal').addEventListener('click', () => PR.setMode('regal'));
-  $('#mode-wunsch').addEventListener('click', () => PR.setMode('wunsch'));
+  /** Ansicht wählen: 'regal', 'wunsch' oder 'fav' (Lieblinge). Liefert false, wenn sie schon offen ist. */
+  function showView(view) {
+    const fav = view === 'fav';
+    const mode = view === 'wunsch' ? 'wunsch' : 'regal';
+    if (state.mode === mode && (mode === 'wunsch' || state.filters.fav === fav)) return false;
+    state.filters.fav = fav;
+    if (state.mode !== mode) PR.setMode(mode); else { refresh(); $('.main').scrollTop = 0; }
+    return true;
+  }
+  $('#mode-regal').addEventListener('click', () => showView('regal'));
+  $('#mode-wunsch').addEventListener('click', () => showView('wunsch'));
+  $('#mode-fav').addEventListener('click', () => showView('fav'));
 
   $('#f-genres').addEventListener('click', (e) => {
     const b = e.target.closest('[data-genre]');
@@ -818,11 +831,10 @@
   });
   $('#f-style').addEventListener('change', (e) => { state.filters.style = e.target.value; refresh(); });
   $('#f-shelf').addEventListener('change', (e) => { state.filters.shelf = e.target.value; refresh(); });
-  $('#f-fav').addEventListener('click', () => { state.filters.fav = !state.filters.fav; refresh(); });
   $('#f-check').addEventListener('click', () => { state.filters.check = !state.filters.check; refresh(); });
   $('#f-dup').addEventListener('click', () => { state.filters.dup = !state.filters.dup; refresh(); });
-  $('#f-reset').addEventListener('click', () => { PR.resetFilters(true); PR.toast('Alle Filter zurückgesetzt.'); });
-  $('#empty-reset').addEventListener('click', () => PR.resetFilters(true));
+  $('#f-reset').addEventListener('click', () => { PR.resetFilters(true, true); PR.toast('Alle Filter zurückgesetzt.'); });
+  $('#empty-reset').addEventListener('click', () => PR.resetFilters(true, anyFilter() || !!state.filters.q));
   $('#sort').addEventListener('change', (e) => { state.sort = e.target.value; refresh(); $('.main').scrollTop = 0; });
   $('#view-cards').addEventListener('click', () => { state.view = 'cards'; refresh(); });
   $('#view-list').addEventListener('click', () => { state.view = 'list'; refresh(); });
@@ -919,11 +931,7 @@
     const toTop = () => $('.main').scrollTo({ top: 0, behavior: 'smooth' });
     if (t === 'regal' || t === 'wunsch' || t === 'fav') {
       PR.closeDetail && PR.drawerOpen && PR.drawerOpen() && PR.closeDetail();
-      const wantFav = t === 'fav';
-      const mode = t === 'wunsch' ? 'wunsch' : 'regal';
-      if (state.mode === mode && (mode === 'wunsch' || state.filters.fav === wantFav)) { toTop(); return; }
-      state.filters.fav = wantFav;
-      if (state.mode !== mode) PR.setMode(mode); else refresh();
+      showView(t);
       toTop();
     } else if (t === 'random') { if (state.mode === 'wunsch') PR.setMode('regal'); PR.openRandom(); }
     else if (t === 'more') PR.openMore();
@@ -986,6 +994,13 @@
     else if (cmd === 'settings') PR.openSettings();
     else if (cmd === 'stats') PR.openStats();
     else if (cmd === 'help') PR.openHelp();
+    else if (cmd === 'fontUp' || cmd === 'fontDown' || cmd === 'fontReset') {
+      const now = PR.display.get().fs;
+      const next = cmd === 'fontReset' ? 1 : Math.min(3, Math.max(1, now + (cmd === 'fontUp' ? 1 : -1)));
+      PR.display.set({ fs: next });
+      if (PR.onDisplayChange) PR.onDisplayChange();
+      PR.toast('Schriftgröße: ' + PR.FONT_SIZES[next - 1], { duration: 1800, key: 'font' });
+    }
   });
   api.onFocus(() => checkExternal());
   if (api.onRemoteDoc) api.onRemoteDoc((doc) => {
@@ -996,6 +1011,14 @@
     PR.toast('Änderungen von einem anderen Gerät übernommen.');
   });
   if (api.onSyncError) api.onSyncError((msg) => PR.toast('Abgleich: ' + msg, { error: true, duration: 9000 }));
+  // Neue Version geladen → Knopf oben in der Fensterleiste (stört nicht, bleibt aber sichtbar)
+  if (api.onUpdateStatus) api.onUpdateStatus((s) => {
+    const b = $('#btn-update');
+    b.hidden = s.state !== 'ready';
+    if (s.state === 'ready') b.textContent = `Version ${s.next} ist da – jetzt aktualisieren`;
+    if (PR.onUpdateStatus) PR.onUpdateStatus(s);
+  });
+  $('#btn-update').addEventListener('click', () => PR.installUpdate());
   if (api.onSyncStatus) api.onSyncStatus((s) => { PR.state.sync = s; if (PR.onSyncStatus) PR.onSyncStatus(s); });
   setInterval(checkExternal, 45000);
 
@@ -1105,6 +1128,7 @@
     loadPrefs();
     refresh();
     if (s.problem) PR.toast(s.problem, { duration: 12000 });
+    if (s.updatedFrom) PR.toast(`Plattenregal wurde auf Version ${s.version} aktualisiert.`, { duration: 7000 });
     setTimeout(() => PR.startCoverSearch && PR.startCoverSearch(), 2500);
     setTimeout(() => PR.startTracklistLoad && PR.startTracklistLoad(), 20000);
     let welcomed = false;

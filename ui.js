@@ -19,29 +19,6 @@
   };
   PR.loadZXing = () => PR.loadScript('vendor/zxing.min.js').then(() => window.ZXing);
 
-  // Darstellung (je Gerät): Schriftgröße 1–3 und kräftige Farben
-  PR.display = {
-    get() {
-      let fs = 1, contrast = false;
-      try { fs = parseInt(localStorage.getItem('pr-fs'), 10) || 1; contrast = localStorage.getItem('pr-contrast') === '1'; } catch (e) { /* kein Speicher */ }
-      return { fs: Math.min(3, Math.max(1, fs)), contrast };
-    },
-    apply() {
-      const d = PR.display.get(), h = document.documentElement;
-      h.classList.remove('fs-1', 'fs-2', 'fs-3');
-      h.classList.add('fs-' + d.fs);
-      h.classList.toggle('contrast', d.contrast);
-    },
-    set(patch) {
-      try {
-        if (patch.fs !== undefined) localStorage.setItem('pr-fs', String(patch.fs));
-        if (patch.contrast !== undefined) localStorage.setItem('pr-contrast', patch.contrast ? '1' : '0');
-      } catch (e) { /* kein Speicher */ }
-      PR.display.apply();
-    }
-  };
-  PR.display.apply();
-
   const S = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
   PR.icons = {
     search: S('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
@@ -77,6 +54,10 @@
     paste: S('<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M9 10h6M9 14h6"/>'),
     dots: S('<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>'),
     help: S('<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17.5v.5"/>'),
+    palette: S('<path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-1.3-1-1.6-1-2.7 0-.9.8-1.6 1.8-1.6H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="11" cy="7.3" r="1.2" fill="currentColor"/><circle cx="15.8" cy="8.5" r="1.2" fill="currentColor"/>'),
+    phone: S('<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.500h2"/>'),
+    safe: S('<path d="M4 7l8-4 8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>'),
+    update: S('<path d="M12 4v11M7.5 10.500L12 15l4.5-4.5"/><path d="M4 19.500h16"/>'),
     restore: S('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>')
   };
 
@@ -138,7 +119,9 @@
   /* ---------- Meldungen ---------- */
   PR.toast = function (text, opts = {}) {
     const box = PR.$('#toasts');
+    if (opts.key) box.querySelectorAll('[data-key="' + opts.key + '"]').forEach((x) => x.remove());
     const t = document.createElement('div');
+    if (opts.key) t.dataset.key = opts.key;
     t.className = 'toast' + (opts.error ? ' error' : '');
     t.innerHTML = `<span>${PR.esc(text)}</span>`;
     if (opts.action) {

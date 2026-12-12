@@ -15,6 +15,7 @@
   <link rel="icon" href="icon-192.png">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://api.deezer.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; media-src https:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://itunes.apple.com https://musicbrainz.org https://coverartarchive.org https://*.archive.org https://de.wikipedia.org https://en.wikipedia.org https://www.wikidata.org https://ws.audioscrobbler.com; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Plattenregal</title>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -27,6 +28,7 @@
         <h1>Plattenregal</h1>
         <p class="brand-sub" id="brand-count">&nbsp;</p>
       </div>
+      <button class="btn-update" id="btn-update" hidden></button>
     </div>
     <label class="search">
       <span class="search-icon" data-icon="search" aria-hidden="true"></span>
@@ -37,7 +39,7 @@
       <button class="btn btn-lamp" id="btn-random"><span data-icon="dice"></span>Was hören wir heute?</button>
       <button class="btn btn-soft" id="btn-add"><span data-icon="plus"></span>Platte hinzufügen</button>
       <button class="btn btn-soft" id="btn-stats" title="Statistik zur Sammlung"><span data-icon="chart"></span><span class="lbl">Statistik</span></button>
-      <button class="btn btn-soft" id="btn-settings" title="Schriftgröße, Speicherort, Sicherungen und Excel"><span data-icon="gear"></span><span class="lbl">Einstellungen</span></button>
+      <button class="btn btn-soft" id="btn-settings" title="Farben, Schriftgröße, iPhone, Sicherungen und Updates"><span data-icon="gear"></span><span class="lbl">Einstellungen</span></button>
     </div>
   </header>
 
@@ -48,10 +50,10 @@
       <div class="modes" role="group" aria-label="Ansicht wählen">
         <button class="mode-btn" id="mode-regal" aria-pressed="true"><span data-icon="shelf"></span>Sammlung <em id="c-regal"></em></button>
         <button class="mode-btn" id="mode-wunsch" aria-pressed="false"><span data-icon="gift"></span>Wunschliste <em id="c-wish"></em></button>
+        <button class="mode-btn" id="mode-fav" aria-pressed="false"><span data-icon="heart"></span>Lieblinge <em id="c-fav"></em></button>
       </div>
 
       <div class="side-group quick">
-        <button class="toggle" id="f-fav" aria-pressed="false"><span data-icon="heart"></span>Lieblinge <em id="c-fav"></em></button>
         <button class="toggle" id="f-check" aria-pressed="false"><span data-icon="flag"></span>Zu prüfen <em id="c-check"></em></button>
         <button class="toggle" id="f-dup" aria-pressed="false" hidden><span data-icon="copy"></span>Mögliche Doppelte <em id="c-dup"></em></button>
       </div>

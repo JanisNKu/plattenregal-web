@@ -1,4 +1,4 @@
-/* Speicherort, Sicherungen, Excel-Export/-Import, Hilfe. */
+/* Einstellungen (fünf Bereiche), Sicherungen, Excel-Export/-Import, Updates, Hilfe. */
 (function () {
   'use strict';
   const PR = window.PR;
@@ -6,125 +6,257 @@
   const api = window.plattenregal;
   const { $, esc } = PR;
 
-  PR.openSettings = async function (focusSection) {
-    let info, backups;
-    try {
-      [info, backups] = await Promise.all([api.locationInfo(), api.listBackups()]);
-    } catch (e) { PR.toast(e.message, { error: true }); return; }
-    const current = info.dataDir;
-    const cloudButtons = info.cloud.filter((c) => c.target.toLowerCase() !== current.toLowerCase())
-      .map((c, i) => `<button class="btn btn-soft btn-sm" data-cloud="${i}"><span data-icon="${c.isDefault ? 'folder' : 'cloud'}"></span>${c.isDefault ? 'Zurück in „Dokumente“' : 'In ' + esc(c.label) + ' speichern'}</button>`).join('');
-    const cloudList = info.cloud.filter((c) => c.target.toLowerCase() !== current.toLowerCase());
+  const WEB = api.platform === 'web';
+  const TABS = [
+    { id: 'display', icon: 'palette', label: 'Darstellung', render: renderDisplay },
+    { id: 'sync', icon: 'phone', label: WEB ? 'Verbindung' : 'iPhone & Abgleich', render: (box) => PR.renderSyncSection(box) },
+    { id: 'data', icon: 'safe', label: 'Daten & Sicherung', render: renderData, desktop: true },
+    { id: 'music', icon: 'music', label: WEB ? 'Musik' : 'Musik & Cover', render: renderMusic },
+    { id: 'about', icon: WEB ? 'help' : 'update', label: WEB ? 'Hilfe' : 'Updates & Hilfe', render: renderAbout }
+  ].filter((t) => !WEB || !t.desktop);
+  let lastTab = 'display';
 
+  /** Einstellungen öffnen. tab: 'display' | 'sync' | 'data' | 'music' | 'about' ('lastfm' springt zum Schlüsselfeld). */
+  PR.openSettings = function (tab) {
+    const focusLastfm = tab === 'lastfm';
+    if (focusLastfm) tab = 'music';
     const m = PR.openModal(`
       <div class="modal-head"><h2>Einstellungen</h2><button class="close-x" data-close aria-label="Schließen">×</button></div>
-      <div class="modal-body">
-        <section class="settings-section" id="st-display">
-          <h3>Darstellung</h3>
-          <p>Gilt für dieses Gerät. Die Änderung ist sofort zu sehen.</p>
-          <div class="fs-choices" role="group" aria-label="Schriftgröße">
-            <button data-fs="1"><b style="font-size:20px">Aa</b>Normal</button>
-            <button data-fs="2"><b style="font-size:25px">Aa</b>Groß</button>
-            <button data-fs="3"><b style="font-size:30px">Aa</b>Sehr groß</button>
-          </div>
-          <button class="switch-row" id="st-contrast"><span><strong>Kräftigere Farben</strong><small>Hellere Schrift und deutlichere Rahmen – leichter zu lesen</small></span><i aria-hidden="true"></i></button>
-        </section>
-        <section class="settings-section" id="st-sync"></section>
-        <section class="settings-section desktop-only">
-          <h3>Hier liegt die Sammlung</h3>
-          <p>Jede Änderung wird sofort gespeichert. Liegt die Sammlung in iCloud Drive oder OneDrive, ist sie auf allen Rechnern aktuell, auf denen Plattenregal denselben Ordner verwendet.</p>
-          <p class="path">${esc(current)}</p>
-          <div class="btn-row">
-            <button class="btn btn-soft btn-sm" id="st-open"><span data-icon="folder"></span>Ordner zeigen</button>
-            ${cloudButtons}
-            <button class="btn btn-soft btn-sm" id="st-choose"><span data-icon="folder"></span>Anderen Ordner wählen …</button>
-          </div>
-        </section>
-        <section class="settings-section desktop-only">
-          <h3>Sicherungen</h3>
-          <p>Automatisch einmal am Tag, beim Beenden und vor größeren Änderungen. Die letzten 40 Sicherungen werden aufbewahrt.</p>
-          <div class="btn-row">
-            <button class="btn btn-soft btn-sm" id="st-backup"><span data-icon="restore"></span>Jetzt sichern</button>
-            <button class="btn btn-ghost btn-sm" id="st-backups-open"><span data-icon="folder"></span>Sicherungsordner zeigen</button>
-          </div>
-          <ul class="backup-list" id="st-list"></ul>
-        </section>
-        <section class="settings-section desktop-only">
-          <h3>Cover</h3>
-          <p id="st-cover-text"></p>
-          <div class="btn-row"><button class="btn btn-soft btn-sm" id="st-cover"><span data-icon="search"></span>Fehlende Cover erneut suchen</button></div>
-        </section>
-        <section class="settings-section" id="st-services">
-          <h3>Musikdienste</h3>
-          <p>Hörer- und Abspielzahlen kommen von Last.fm. Dafür braucht es einen kostenlosen API-Schlüssel: bei Last.fm anmelden, <button class="link-btn" id="st-lastfm-link">API-Konto anlegen</button> (Name z. B. „Plattenregal“, sonst nichts nötig) und den „API key“ hier einfügen. Er gilt dann auch auf dem iPhone.</p>
-          <div class="manual-code"><input id="st-lastfm" placeholder="Last.fm API key (32 Zeichen)" autocomplete="off" spellcheck="false" value=""><button type="button" class="btn btn-soft btn-sm" data-paste="#st-lastfm" data-paste-then="#st-lastfm-save"><span data-icon="paste"></span>Einfügen</button><button class="btn btn-soft btn-sm" id="st-lastfm-save">Speichern</button></div>
-          <p class="hint" id="st-lastfm-state" style="margin-top:6px"></p>
-        </section>
-        <section class="settings-section desktop-only">
-          <h3>Excel</h3>
-          <p>Die ganze Sammlung als Excel-Datei speichern – zum Ausdrucken, Weitergeben oder Weiterverarbeiten.</p>
-          <div class="btn-row">
-            <button class="btn btn-soft btn-sm" id="st-export"><span data-icon="sheet"></span>Als Excel-Datei exportieren …</button>
-            <button class="btn btn-ghost btn-sm" id="st-import"><span data-icon="sheet"></span>Platten aus Excel-Datei übernehmen …</button>
-          </div>
-        </section>
+      <div class="st-layout">
+        <div class="st-nav" role="tablist" aria-label="Bereiche">${TABS.map((t) => `<button role="tab" id="st-tab-${t.id}" data-st="${t.id}" aria-controls="st-panel"><span data-icon="${t.icon}"></span><span>${esc(t.label)}</span></button>`).join('')}</div>
+        <div class="st-panel" id="st-panel" role="tabpanel" tabindex="-1"></div>
       </div>
-      <div class="modal-foot"><span class="hint left">Plattenregal ${esc(PR.state.version || '')}</span><button class="btn btn-primary" data-close>Fertig</button></div>`, { size: 'wide', label: 'Speicherort und Sicherungen' });
+      <div class="modal-foot"><button class="btn btn-primary" data-close>Fertig</button></div>`, { size: 'settings-size', label: 'Einstellungen', onClose: () => { PR.onDisplayChange = null; PR.onUpdateStatus = null; } });
+    const panel = $('#st-panel', m);
+    const show = (id) => {
+      const t = TABS.find((x) => x.id === id) || TABS[0];
+      lastTab = t.id;
+      PR.onDisplayChange = null; PR.onUpdateStatus = null;
+      m.querySelectorAll('[data-st]').forEach((b) => { const on = b.dataset.st === t.id; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
+      panel.setAttribute('aria-labelledby', 'st-tab-' + t.id);
+      panel.innerHTML = '';
+      panel.scrollTop = 0;
+      // Eigener Kasten je Bereich: Kommt eine Antwort spät, landet sie nie im falschen Bereich
+      const box = document.createElement('div');
+      box.className = 'settings-section';
+      panel.appendChild(box);
+      t.render(box);
+      PR.fillIcons(panel);
+    };
+    const nav = $('.st-nav', m);
+    nav.addEventListener('click', (e) => { const b = e.target.closest('[data-st]'); if (b) show(b.dataset.st); });
+    nav.addEventListener('keydown', (e) => {
+      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const i = TABS.findIndex((t) => t.id === lastTab);
+      show(TABS[(i + step + TABS.length) % TABS.length].id);
+      $('#st-tab-' + lastTab, m).focus();
+    });
+    show(tab || lastTab);
+    if (focusLastfm) setTimeout(() => { const lf = $('#st-lastfm', m); if (lf) lf.focus(); }, 60);
+  };
 
+  /* ---------- Darstellung ---------- */
+  function renderDisplay(box) {
+    const mod = PR.state.platform === 'darwin' ? '⌘' : 'Strg';
+    box.innerHTML = `
+      <section class="settings-section">
+        <h3>Farben</h3>
+        <div class="theme-grid" role="group" aria-label="Farbthema">${PR.themes.map((t) => `
+          <button data-theme-id="${t.id}" style="--t0:${t.colors[0]};--t1:${t.colors[1]};--t2:${t.colors[2]};--t3:${t.colors[3]}">
+            <span class="tp" aria-hidden="true"><i></i><b></b><b></b><b></b></span>
+            <strong>${esc(t.name)}</strong><small>${esc(t.hint)}</small>
+          </button>`).join('')}</div>
+      </section>
+      <section class="settings-section">
+        <h3>Schriftgröße</h3>
+        <div class="fs-choices" role="group" aria-label="Schriftgröße">${PR.FONT_SIZES.map((n, i) => `<button data-fs="${i + 1}"><b style="font-size:${20 + i * 5}px">Aa</b>${n}</button>`).join('')}</div>
+        ${WEB ? '' : `<p class="hint">Geht auch jederzeit mit <span class="kbd">${mod} +</span> und <span class="kbd">${mod} −</span>.</p>`}
+      </section>
+      <section class="settings-section">
+        <button class="switch-row" id="st-contrast"><span><strong>Kräftigere Farben</strong><small>Blasse Schrift und Rahmen werden deutlicher</small></span><i aria-hidden="true"></i></button>
+        <p class="hint" style="margin-top:12px">Die Darstellung gilt nur für dieses Gerät.</p>
+      </section>`;
+    const update = () => {
+      const d = PR.display.get();
+      box.querySelectorAll('[data-theme-id]').forEach((b) => b.setAttribute('aria-pressed', String(d.theme === b.dataset.themeId)));
+      box.querySelectorAll('[data-fs]').forEach((b) => b.setAttribute('aria-pressed', String(String(d.fs) === b.dataset.fs)));
+      $('#st-contrast', box).setAttribute('aria-pressed', String(d.contrast));
+    };
+    box.querySelectorAll('[data-theme-id]').forEach((b) => (b.onclick = () => { PR.display.set({ theme: b.dataset.themeId }); update(); }));
+    box.querySelectorAll('[data-fs]').forEach((b) => (b.onclick = () => { PR.display.set({ fs: parseInt(b.dataset.fs, 10) }); update(); }));
+    $('#st-contrast', box).onclick = () => { PR.display.set({ contrast: !PR.display.get().contrast }); update(); };
+    PR.onDisplayChange = update;
+    update();
+  }
+
+  /* ---------- Daten & Sicherung (nur Computer) ---------- */
+  async function renderData(box) {
+    box.innerHTML = '<p class="listen-status"><span class="spinner"></span>Wird geladen …</p>';
+    let info, backups;
+    try { [info, backups] = await Promise.all([api.locationInfo(), api.listBackups()]); } catch (e) { box.innerHTML = `<p>${esc(e.message)}</p>`; return; }
+    const current = info.dataDir;
+    const cloudList = info.cloud.filter((c) => c.target.toLowerCase() !== current.toLowerCase());
+    box.innerHTML = `
+      <section class="settings-section">
+        <h3>Sicherungen</h3>
+        <p>Entstehen von selbst: jeden Tag, beim Beenden und vor größeren Änderungen.</p>
+        <div class="btn-row">
+          <button class="btn btn-soft btn-sm" id="st-backup"><span data-icon="safe"></span>Jetzt sichern</button>
+          <button class="btn btn-ghost btn-sm" id="st-backups-open"><span data-icon="folder"></span>Ordner zeigen</button>
+        </div>
+        <details class="sy-more"><summary>Ältere Sicherung wiederherstellen</summary><ul class="backup-list" id="st-list"></ul></details>
+      </section>
+      <section class="settings-section">
+        <h3>Excel</h3>
+        <p>Die ganze Sammlung zum Ausdrucken oder Weitergeben – oder Platten aus einer Tabelle übernehmen.</p>
+        <div class="btn-row">
+          <button class="btn btn-soft btn-sm" id="st-export"><span data-icon="sheet"></span>Als Excel-Datei speichern …</button>
+          <button class="btn btn-ghost btn-sm" id="st-import">Aus Excel übernehmen …</button>
+        </div>
+      </section>
+      <section class="settings-section">
+        <h3>Speicherort</h3>
+        <p class="path">${esc(current)}</p>
+        <div class="btn-row"><button class="btn btn-soft btn-sm" id="st-open"><span data-icon="folder"></span>Ordner zeigen</button></div>
+        <details class="sy-more"><summary>Speicherort ändern</summary>
+          <p class="muted small">Liegt die Sammlung in iCloud Drive oder OneDrive, nutzen alle Rechner mit demselben Ordner dieselbe Sammlung.</p>
+          <div class="btn-row">
+            ${cloudList.map((c, i) => `<button class="btn btn-soft btn-sm" data-cloud="${i}"><span data-icon="${c.isDefault ? 'folder' : 'cloud'}"></span>${c.isDefault ? 'Zurück in „Dokumente“' : 'In ' + esc(c.label)}</button>`).join('')}
+            <button class="btn btn-soft btn-sm" id="st-choose"><span data-icon="folder"></span>Anderer Ordner …</button>
+          </div>
+        </details>
+      </section>`;
+    PR.fillIcons(box);
     const renderBackups = (list) => {
-      $('#st-list', m).innerHTML = list.length ? list.slice(0, 12).map((b) => `<li>
+      $('#st-list', box).innerHTML = list.length ? list.slice(0, 12).map((b) => `<li>
         <div><strong>${PR.formatDate(b.date, true)}</strong><br><small>${b.count !== null ? PR.plural(b.count, 'Platte', 'Platten') : ''}${b.reason ? ' · ' + esc(b.reason) : ''}</small></div>
         <button class="btn btn-ghost btn-sm" data-restore="${esc(b.name)}">Wiederherstellen</button></li>`).join('')
         : '<li><span class="muted">Noch keine Sicherung vorhanden.</span></li>';
-      m.querySelectorAll('[data-restore]').forEach((b) => (b.onclick = () => restore(b.dataset.restore, list.find((x) => x.name === b.dataset.restore))));
+      box.querySelectorAll('[data-restore]').forEach((b) => (b.onclick = () => restore(b.dataset.restore, list.find((x) => x.name === b.dataset.restore))));
     };
     renderBackups(backups);
-
-    const cs = PR.coverStats();
-    $('#st-cover-text', m).textContent = `Originalcover werden automatisch gesucht (Cover Art Archive und Apple Music) und auf diesem Rechner zwischengespeichert. Gefunden: ${cs.withCover} von ${cs.total} Platten${cs.missing ? `, für ${cs.missing} gibt es bisher keins` : ''}. Ein falsches Cover lässt sich in der Platte unter „Falsches Album? Richtiges auswählen“ ändern.`;
-    $('#st-cover', m).onclick = () => { PR.startCoverSearch(true); PR.toast('Die Cover-Suche läuft im Hintergrund – Fortschritt unten links.'); };
-    const lf = $('#st-lastfm', m);
-    const lfKey = PR.getSetting('lastfmKey') || '';
-    lf.value = lfKey;
-    $('#st-lastfm-state', m).textContent = lfKey ? '✓ Schlüssel ist eingetragen.' : 'Noch kein Schlüssel eingetragen.';
-    $('#st-lastfm-link', m).onclick = () => api.openExternal('https://www.last.fm/api/account/create');
-    $('#st-lastfm-save', m).onclick = () => {
-      const v = lf.value.trim();
-      if (v && !/^[0-9a-f]{32}$/i.test(v)) { PR.toast('Ein Last.fm-Schlüssel besteht aus 32 Zeichen (0–9, a–f).', { error: true }); return; }
-      PR.setSetting('lastfmKey', v);
-      // Zwischengespeicherte Erfolgsdaten neu laden lassen
-      for (const r of PR.all()) if (r.fame && !r.fame.lastfm) delete r.fame;
-      $('#st-lastfm-state', m).textContent = v ? '✓ Schlüssel gespeichert.' : 'Schlüssel entfernt.';
-      PR.toast(v ? 'Last.fm-Schlüssel gespeichert.' : 'Last.fm-Schlüssel entfernt.');
-    };
-    const renderDisplay = () => {
-      const d = PR.display.get();
-      m.querySelectorAll('[data-fs]').forEach((b) => b.setAttribute('aria-pressed', String(String(d.fs) === b.dataset.fs)));
-      $('#st-contrast', m).setAttribute('aria-pressed', String(d.contrast));
-    };
-    m.querySelectorAll('[data-fs]').forEach((b) => (b.onclick = () => { PR.display.set({ fs: parseInt(b.dataset.fs, 10) }); renderDisplay(); }));
-    $('#st-contrast', m).onclick = () => { PR.display.set({ contrast: !PR.display.get().contrast }); renderDisplay(); };
-    renderDisplay();
-    PR.renderSyncSection($('#st-sync', m));
-    if (focusSection === 'lastfm') setTimeout(() => { $('#st-services', m).scrollIntoView({ block: 'center' }); lf.focus(); }, 60);
-    $('#st-open', m).onclick = () => api.openDataFolder();
-    $('#st-backups-open', m).onclick = () => api.openBackupFolder();
-    $('#st-backup', m).onclick = async () => {
+    $('#st-open', box).onclick = () => api.openDataFolder();
+    $('#st-backups-open', box).onclick = () => api.openBackupFolder();
+    $('#st-backup', box).onclick = async () => {
       await PR.flushSave();
       try { await api.backupNow(); renderBackups(await api.listBackups()); PR.toast('Sicherung erstellt.'); } catch (e) { PR.toast(e.message, { error: true }); }
     };
-    $('#st-export', m).onclick = () => PR.exportExcel();
-    $('#st-import', m).onclick = () => PR.importExcel();
-    $('#st-choose', m).onclick = async () => {
+    $('#st-export', box).onclick = () => PR.exportExcel();
+    $('#st-import', box).onclick = () => PR.importExcel();
+    $('#st-choose', box).onclick = async () => {
       try {
         const target = await api.chooseLocation();
         if (target) moveTo(target);
       } catch (e) { PR.toast(e.message, { error: true }); }
     };
-    m.querySelectorAll('[data-cloud]').forEach((b) => (b.onclick = async () => {
+    box.querySelectorAll('[data-cloud]').forEach((b) => (b.onclick = async () => {
       const c = cloudList[parseInt(b.dataset.cloud, 10)];
       try { moveTo(await api.inspectLocation(c.dir)); } catch (e) { PR.toast(e.message, { error: true }); }
     }));
+  }
+
+  /* ---------- Musik & Cover ---------- */
+  function renderMusic(box) {
+    const cs = PR.coverStats();
+    box.innerHTML = `
+      <section class="settings-section desktop-only">
+        <h3>Cover</h3>
+        <p>Originalcover für <strong>${cs.withCover} von ${cs.total}</strong> Platten${cs.missing ? `, für ${cs.missing} gibt es bisher keins` : ''}. Neue werden von selbst gesucht.</p>
+        <div class="btn-row"><button class="btn btn-soft btn-sm" id="st-cover"><span data-icon="search"></span>Fehlende Cover erneut suchen</button></div>
+        <p class="hint" style="margin-top:10px">Falsches Cover? In der Platte „Falsches Album? Richtiges auswählen“ öffnen.</p>
+      </section>
+      <section class="settings-section">
+        <h3>Last.fm</h3>
+        <p>Zeigt, wie viele Menschen ein Album hören. Dafür braucht es einen kostenlosen Schlüssel. Er gilt auf allen Geräten.</p>
+        <p class="hint" id="st-lastfm-state" style="margin:0 0 8px"></p>
+        <div class="manual-code"><input id="st-lastfm" placeholder="Last.fm API key (32 Zeichen)" autocomplete="off" spellcheck="false" value=""><button type="button" class="btn btn-soft btn-sm" data-paste="#st-lastfm" data-paste-then="#st-lastfm-save"><span data-icon="paste"></span>Einfügen</button><button class="btn btn-soft btn-sm" id="st-lastfm-save">Speichern</button></div>
+        <details class="sy-more"><summary>So bekommt man den Schlüssel</summary>
+          <ol class="steps" style="margin-top:8px"><li>Bei Last.fm anmelden und ein <button class="link-btn" id="st-lastfm-link">API-Konto anlegen</button>. Als Name reicht „Plattenregal“.</li><li>Den angezeigten „API key“ kopieren und oben einfügen.</li></ol>
+        </details>
+      </section>`;
+    $('#st-cover', box).onclick = () => { PR.startCoverSearch(true); PR.toast('Die Cover-Suche läuft im Hintergrund – Fortschritt unten links.'); };
+    const lf = $('#st-lastfm', box), state = $('#st-lastfm-state', box);
+    const key = PR.getSetting('lastfmKey') || '';
+    lf.value = key;
+    state.textContent = key ? '✓ Schlüssel ist eingetragen.' : 'Noch kein Schlüssel eingetragen.';
+    $('#st-lastfm-link', box).onclick = () => api.openExternal('https://www.last.fm/api/account/create');
+    $('#st-lastfm-save', box).onclick = () => {
+      const v = lf.value.trim();
+      if (v && !/^[0-9a-f]{32}$/i.test(v)) { PR.toast('Ein Last.fm-Schlüssel besteht aus 32 Zeichen (0–9, a–f).', { error: true }); return; }
+      PR.setSetting('lastfmKey', v);
+      // Zwischengespeicherte Erfolgsdaten neu laden lassen
+      for (const r of PR.all()) if (r.fame && !r.fame.lastfm) delete r.fame;
+      state.textContent = v ? '✓ Schlüssel gespeichert.' : 'Schlüssel entfernt.';
+      PR.toast(v ? 'Last.fm-Schlüssel gespeichert.' : 'Last.fm-Schlüssel entfernt.');
+    };
+  }
+
+  /* ---------- Updates & Hilfe ---------- */
+  function updateText(s) {
+    switch (s.state) {
+      case 'checking': return '<span class="spinner"></span>Es wird nach einer neuen Version gesucht …';
+      case 'downloading': return `<span class="spinner"></span>Version ${esc(s.next)} wird geladen … ${Math.round(s.progress * 100)} %`;
+      case 'ready': return `✓ Version ${esc(s.next)} ist geladen und bereit.`;
+      case 'current': return '✓ Plattenregal ist auf dem neuesten Stand.';
+      case 'error': case 'off': return esc(s.error || '');
+      default: return '';
+    }
+  }
+
+  async function renderAbout(box) {
+    const help = `<section class="settings-section"><h3>Hilfe</h3><div class="btn-row"><button class="btn btn-soft btn-sm" id="st-help"><span data-icon="help"></span>Kurzanleitung öffnen</button></div></section>`;
+    const bindHelp = () => { $('#st-help', box).onclick = () => { PR.closeModal(true); PR.openHelp(); }; };
+    const ver = esc(PR.state.version || '');
+    if (WEB) {
+      box.innerHTML = `<section class="settings-section"><h3>Plattenregal ${ver}</h3><p>Neue Versionen lädt die App von selbst im Hintergrund. Sie sind beim nächsten Öffnen da.</p></section>${help}`;
+      bindHelp();
+      return;
+    }
+    const mac = api.os === 'darwin';
+    box.innerHTML = `
+      <section class="settings-section">
+        <h3>Plattenregal ${ver}</h3>
+        <p class="update-state" id="st-up-state" aria-live="polite"></p>
+        <div class="btn-row">
+          <button class="btn btn-lamp btn-sm" id="st-up-install" hidden>Jetzt aktualisieren</button>
+          <button class="btn btn-soft btn-sm" id="st-up-check"><span data-icon="update"></span>Nach Updates suchen</button>
+        </div>
+      </section>
+      <section class="settings-section">
+        <button class="switch-row" id="st-up-auto"><span><strong>Automatisch aktualisieren</strong><small>${mac ? 'Lädt neue Versionen von selbst und sagt Bescheid, wenn eine bereitliegt' : 'Lädt neue Versionen von selbst und installiert sie beim Schließen der App'}</small></span><i aria-hidden="true"></i></button>
+      </section>${help}`;
+    bindHelp();
+    const show = (s) => {
+      $('#st-up-state', box).innerHTML = updateText(s);
+      $('#st-up-state', box).classList.toggle('bad', s.state === 'error');
+      $('#st-up-install', box).hidden = s.state !== 'ready';
+      $('#st-up-check', box).hidden = s.state === 'ready';
+      $('#st-up-check', box).disabled = s.state === 'checking' || s.state === 'downloading';
+      $('#st-up-auto', box).setAttribute('aria-pressed', String(s.auto));
+    };
+    $('#st-up-check', box).onclick = async () => { try { show(await api.updateCheck()); } catch (e) { PR.toast(e.message, { error: true }); } };
+    $('#st-up-install', box).onclick = () => PR.installUpdate();
+    $('#st-up-auto', box).onclick = async () => { try { show(await api.updateAuto($('#st-up-auto', box).getAttribute('aria-pressed') !== 'true')); } catch (e) { PR.toast(e.message, { error: true }); } };
+    PR.onUpdateStatus = show;
+    try { show(await api.updateStatus()); } catch (e) { $('#st-up-state', box).textContent = e.message; }
+  }
+
+  /** Geladenes Update installieren (Windows: App startet danach neu; Mac: die geladene Datei wird geöffnet). */
+  PR.installUpdate = async function () {
+    const s = await api.updateStatus();
+    if (s.state !== 'ready') return;
+    const mac = api.os === 'darwin';
+    const ok = await PR.confirm({
+      title: `Auf Version ${esc(s.next)} aktualisieren?`,
+      text: mac
+        ? 'Plattenregal wird beendet und ein Fenster mit der neuen Version geht auf. Dort <strong>Plattenregal in „Programme“ ziehen</strong>, „Ersetzen“ wählen und die App neu öffnen. Die Sammlung bleibt erhalten.'
+        : 'Plattenregal schließt sich kurz und öffnet sich nach etwa einer halben Minute von selbst wieder. Die Sammlung bleibt erhalten.',
+      yes: 'Jetzt aktualisieren'
+    });
+    if (!ok) return;
+    try { await PR.flushSave(); await api.updateInstall(); } catch (e) { PR.toast(e.message, { error: true }); }
   };
 
   async function restore(name, b) {
@@ -181,7 +313,7 @@
       PR.state.dupIds = L.duplicateIds(r.doc.records);
       PR.refresh();
       PR.toast('Die Sammlung wird jetzt hier gespeichert: ' + r.dataDir, { duration: 6000 });
-      PR.openSettings();
+      PR.openSettings('data');
     } catch (e) { PR.toast(e.message, { error: true, duration: 8000 }); }
   }
 
@@ -231,8 +363,8 @@
     PR.openModal(`
       <div class="modal-head"><h2>Kurzanleitung</h2><button class="close-x" data-close aria-label="Schließen">×</button></div>
       <div class="modal-body help">
-        <h3>Schrift zu klein?</h3>
-        <p>Unter <b>Einstellungen → Darstellung</b> die Schrift auf „Groß“ oder „Sehr groß“ stellen. „Kräftigere Farben“ macht blasse Schrift heller. Das gilt jeweils für das Gerät, auf dem man es einstellt.</p>
+        <h3>Schrift und Farben</h3>
+        <p>Unter <b>Einstellungen → Darstellung</b> gibt es sechs Farbthemen und drei Schriftgrößen. „Kräftigere Farben“ macht blasse Schrift deutlicher. Das gilt jeweils für das Gerät, auf dem man es einstellt.</p>
         <h3>Stöbern</h3>
         <ul>
           <li>Oben ins Suchfeld tippen – Tippfehler und Akzente sind egal („beatels“, „bjork“). Auch <b>Lieder</b> lassen sich suchen („teen spirit“) – die Platte erscheint dann mit ♪ und dem Lied.</li>
@@ -254,10 +386,10 @@
           <li><strong>Mehrere auf einmal:</strong> „Auswählen“, Platten anklicken, dann „Gemeinsam bearbeiten“.</li>
           <li><strong>Regal umsortieren:</strong> nach „Regal-Reihenfolge“ sortieren und Platten an ihren Platz ziehen.</li>
           <li><strong>Strichcode:</strong> beim Hinzufügen „Strichcode … scannen“ – die Webcam liest die Hülle.</li>
-          <li><strong>Statistik:</strong> Balken-Symbol oben rechts.</li>
+          <li><strong>Statistik:</strong> oben rechts.</li>
         </ul>
         <h3>Auf dem iPhone</h3>
-        <p>Zahnrad → „iPhone &amp; Abgleich“: einmal mit GitHub verbinden, dann den QR-Code mit dem iPhone scannen und „Zum Home-Bildschirm“ hinzufügen. Alles wird verschlüsselt abgeglichen.</p>
+        <p>Einstellungen → „iPhone &amp; Abgleich“: einmal mit GitHub verbinden, dann den QR-Code mit dem iPhone scannen und „Zum Home-Bildschirm“ hinzufügen. Alles wird verschlüsselt abgeglichen.</p>
         <h3>Album in Zahlen &amp; Erfolg</h3>
         <p>In jeder Platte: Laufzeit, Label, das wievielte Album – und Charts, Auszeichnungen, das erfolgreichste Jahr, Fans und Hörer.</p>
         <h3>Pflegen</h3>
@@ -266,7 +398,7 @@
           <li><strong>Bearbeiten, Löschen, Liebling:</strong> in der Detailansicht einer Platte. Versehentlich gelöscht? Sofort auf „Rückgängig“ klicken.</li>
         </ul>
         <h3>Speichern &amp; Sicherungen</h3>
-        <p>Alles wird sofort und dauerhaft gespeichert. Sicherungen entstehen automatisch. Speicherort, Sicherungen und Excel-Export über das Zahnrad oben rechts.</p>
+        <p>Alles wird sofort und dauerhaft gespeichert. Sicherungen entstehen automatisch. Mehr dazu unter <b>Einstellungen → Daten &amp; Sicherung</b>.</p>
         <h3>Tastenkürzel</h3>
         <ul>
           <li><span class="kbd">${mod} F</span> Suchen · <span class="kbd">${mod} N</span> Neue Platte · <span class="kbd">${mod} R</span> Zufallsplatte · <span class="kbd">${mod} E</span> Excel-Export · <span class="kbd">Esc</span> Schließen</li>
@@ -282,7 +414,7 @@
       const standalone = window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches;
       PR.openModal(`
         <div class="random" style="padding-bottom:0">
-          <div class="turntable" style="width:130px;height:130px"><div class="platter slowing"><div class="label" style="--g:#8e3b2b;font-size:13px">Hallo</div></div></div>
+          <div class="turntable" style="width:130px;height:130px"><div class="platter slowing"><div class="label" style="--g:#8e3b2b"></div></div></div>
         </div>
         <div class="modal-head" style="justify-content:center;padding-top:4px"><h2>Das Plattenregal ist da</h2></div>
         <div class="modal-body" style="text-align:center">
@@ -294,12 +426,12 @@
     }
     PR.openModal(`
       <div class="random" style="padding-bottom:0">
-        <div class="turntable" style="width:150px;height:150px"><div class="platter slowing"><div class="label" style="--g:#8e3b2b;font-size:14px">Willkommen</div></div></div>
+        <div class="turntable" style="width:150px;height:150px"><div class="platter slowing"><div class="label" style="--g:#8e3b2b"></div></div></div>
       </div>
       <div class="modal-head" style="justify-content:center;padding-top:4px"><h2>Das Plattenregal ist eingeräumt</h2></div>
       <div class="modal-body" style="text-align:center">
         <p><strong>${PR.plural(n, 'Platte', 'Platten')}</strong> aus der Excel-Liste stehen schon im Regal.</p>
-        <p class="muted">Jede Änderung wird sofort dauerhaft gespeichert, Sicherungen entstehen automatisch. Wer die Sammlung in iCloud oder OneDrive ablegen möchte: Zahnrad oben rechts.</p>
+        <p class="muted">Jede Änderung wird sofort dauerhaft gespeichert, Sicherungen entstehen automatisch. Wer die Sammlung in iCloud oder OneDrive ablegen möchte: Einstellungen → „Daten &amp; Sicherung“.</p>
       </div>
       <div class="modal-foot" style="justify-content:center">
         <button class="btn btn-ghost" id="w-help">Kurzanleitung</button>

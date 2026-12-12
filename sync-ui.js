@@ -117,9 +117,9 @@
     };
     $('#sy-rotate', box).onclick = async () => {
       const ok = await PR.confirm({ title: 'Neuen Schlüssel erzeugen?', text: 'Alle iPhones und Links, die bisher verbunden waren, sehen die Sammlung danach nicht mehr und müssen den neuen QR-Code scannen.', yes: 'Neuen Schlüssel erzeugen', danger: true });
-      if (!ok) return PR.openSettings();
+      if (!ok) return PR.openSettings('sync');
       try { await api.syncRotate(); PR.toast('Neuer Schlüssel ist aktiv.'); } catch (e) { PR.toast(e.message, { error: true }); }
-      PR.openSettings();
+      PR.openSettings('sync');
     };
     $('#sy-newtoken', box).onclick = () => { $('#sy-token-row', box).hidden = false; $('#sy-token2', box).focus(); };
     $('#sy-token-save', box).onclick = async () => {
@@ -128,7 +128,7 @@
     $('#sy-off', box).onclick = async () => {
       const ok = await PR.confirm({ title: 'Abgleich beenden?', text: 'Dieser Computer gleicht dann nicht mehr mit GitHub ab. Die Sammlung hier bleibt vollständig erhalten.', yes: 'Beenden' });
       if (ok) await api.syncDisable();
-      PR.openSettings();
+      PR.openSettings('sync');
     };
   }
 

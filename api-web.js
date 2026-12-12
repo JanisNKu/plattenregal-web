@@ -106,7 +106,7 @@
       if (res.ok) {
         bytes = new Uint8Array(await res.arrayBuffer());
       } else if (res.status === 404) {
-        throw new Error('Noch nicht eingerichtet: Am Computer in Plattenregal unter Zahnrad → „iPhone & Abgleich“ verbinden, dann den QR-Code scannen.');
+        throw new Error('Noch nicht eingerichtet: Am Computer in Plattenregal unter Einstellungen → „iPhone & Abgleich“ verbinden, dann den QR-Code scannen.');
       }
     } catch (e) { if (/eingerichtet/.test(e.message)) throw e; /* offline */ }
     const fresh = !!bytes;
@@ -132,7 +132,7 @@
           ${message ? `<p class="lock-msg">${message}</p>` : ''}
           <button class="btn btn-lamp" id="lk-scan">QR-Code vom Computer scannen</button>
           <div class="scanner lock-scanner" hidden><video id="lk-video" playsinline muted></video><div class="frame lock-frame"></div></div>
-          <p class="muted small">Am Computer: Plattenregal → Zahnrad → „iPhone &amp; Abgleich“. Oder den Link hier einfügen:</p>
+          <p class="muted small">Am Computer: Plattenregal → Einstellungen → „iPhone &amp; Abgleich“. Oder den Link hier einfügen:</p>
           <div class="manual-code"><input id="lk-code" placeholder="Link oder Schlüssel" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn btn-soft btn-sm" id="lk-paste">Einfügen</button><button class="btn btn-soft btn-sm" id="lk-go">Öffnen</button></div>
         </div>`;
       document.body.appendChild(el);
