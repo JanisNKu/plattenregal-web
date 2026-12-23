@@ -1,1 +1,1 @@
-window.PLATTENREGAL_VERSION = "1.8.0";
+window.PLATTENREGAL_VERSION = "1.9.0";

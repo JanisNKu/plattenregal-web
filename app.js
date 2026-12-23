@@ -27,12 +27,93 @@
     return ix;
   }
 
-  /** Alle Einträge (Sammlung + Wunschliste) */
-  PR.all = () => state.doc.records;
+  /* ================= Personen (Profile) =================
+   * Gemeinsam: die Sammlung mit allem Drum und Dran. Je Person: Favoriten (record.favs[id]) und Wünsche (record.wishOf).
+   * Solange es keine Profile gibt, gilt wie früher record.favorite für alle. */
+  const PROFILE_LS = 'plattenregal.profile';
+  let curPid = null;
+  try { curPid = localStorage.getItem(PROFILE_LS) || null; } catch {}
+  let profSrc, profList = [];
+  PR.profiles = () => {
+    const src = state.doc && state.doc.profiles;
+    if (src !== profSrc) { profSrc = src; profList = (src || []).filter((p) => !p.deleted); }
+    return profList;
+  };
+  PR.profile = () => PR.profiles().find((p) => p.id === curPid) || null;
+  const shared = () => !PR.profiles().length;
+  const me = () => (PR.profile() || {}).id || null;
+  /** Wem gehört ein Wunsch? Wünsche ohne (gültige) Person gehören der ersten Person. */
+  PR.wishOwner = (r) => (r.wishOf && PR.profiles().some((p) => p.id === r.wishOf) ? r.wishOf : (PR.profiles()[0] || {}).id);
+  PR.isMine = (r) => !r.wish || shared() || PR.wishOwner(r) === me();
+  PR.isFav = (r) => {
+    if (shared()) return !!r.favorite;
+    const f = r.favs && r.favs[me()];
+    return !!(f && f.on);
+  };
+  function setFav(r, on) {
+    if (shared()) { r.favorite = !!on; return; }
+    const id = me();
+    if (!id) return;
+    r.favs = Object.assign({}, r.favs, { [id]: { on: !!on, at: new Date().toISOString() } });
+  }
+  /** „favorite“ in Änderungen gilt für die aktive Person. */
+  function takeFav(r, patch) {
+    if (!patch || !('favorite' in patch)) return patch;
+    const rest = Object.assign({}, patch);
+    delete rest.favorite;
+    setFav(r, patch.favorite);
+    return rest;
+  }
+  PR.useProfile = function (id) {
+    curPid = id || null;
+    try { localStorage.setItem(PROFILE_LS, curPid || ''); } catch {}
+    state.selected.clear();
+    if (PR.closeDetail && PR.drawerOpen && PR.drawerOpen()) PR.closeDetail();
+    refresh();
+    if (PR.maybeTour) setTimeout(() => PR.maybeTour(), 450);
+  };
+  PR.addProfile = function ({ name, color }) {
+    const now = new Date().toISOString();
+    const first = shared();
+    // Das allererste Profil hat die App schon benutzt und braucht keinen Rundgang
+    const p = Object.assign({ id: PR.newId(), name, color, createdAt: now, updatedAt: now }, first ? { tourDone: true } : {});
+    state.doc.profiles = (state.doc.profiles || []).concat([p]);
+    // Das erste Profil übernimmt die bisherigen (gemeinsamen) Favoriten und Wünsche
+    if (first) {
+      for (const r of state.doc.records) {
+        let changed = false;
+        if (r.favorite) { r.favs = Object.assign({}, r.favs, { [p.id]: { on: true, at: now } }); changed = true; }
+        if (r.wish && !r.wishOf) { r.wishOf = p.id; changed = true; }
+        if (changed) touch(r);
+      }
+    }
+    afterChange(true);
+    return p;
+  };
+  PR.updateProfile = function (id, patch) {
+    state.doc.profiles = (state.doc.profiles || []).map((p) => (p.id === id ? Object.assign({}, p, patch, { updatedAt: new Date().toISOString() }) : p));
+    afterChange();
+  };
+  /** Person löschen: ihre Wünsche verschwinden mit, die Sammlung bleibt. */
+  PR.removeProfile = function (id) {
+    const now = new Date().toISOString();
+    const gone = state.doc.records.filter((r) => r.wish && PR.wishOwner(r) === id).map((r) => r.id);
+    state.doc.profiles = (state.doc.profiles || []).map((p) => (p.id === id ? Object.assign({}, p, { deleted: true, updatedAt: now }) : p));
+    state.doc.deleted = state.doc.deleted || {};
+    for (const rid of gone) state.doc.deleted[rid] = now;
+    state.doc.records = state.doc.records.filter((r) => !gone.includes(r.id));
+    if (curPid === id) curPid = null;
+    afterChange();
+  };
+
+  /** Alle Einträge, die diese Person sieht (Sammlung + eigene Wünsche) */
+  PR.all = () => state.doc.records.filter(PR.isMine);
   /** Nur die Platten im Regal */
   PR.records = () => state.doc.records.filter((r) => !r.wish);
-  /** Nur die Wunschliste */
-  PR.wishes = () => state.doc.records.filter((r) => r.wish);
+  /** Nur die eigene Wunschliste */
+  PR.wishes = () => state.doc.records.filter((r) => r.wish && PR.isMine(r));
+  /** Wünsche aller Personen (für die Cover-Suche im Hintergrund) */
+  PR.allWishes = () => state.doc.records.filter((r) => r.wish);
   /** Was gerade angezeigt wird (Sammlung oder Wunschliste) */
   const pool = () => (state.mode === 'wunsch' ? PR.wishes() : PR.records());
   PR.byId = (id) => state.doc.records.find((r) => r.id === id);
@@ -96,13 +177,34 @@
 
   /* ================= Ändern ================= */
   function touch(r) { r.updatedAt = new Date().toISOString(); }
+  /** Geänderte Felder mit Zeitpunkt merken (für das feldweise Zusammenführen beim Abgleich). */
+  const TRACK_SKIP = new Set(['id', 'updatedAt', 'mod', 'favs']);
+  function stampChanges(r, before) {
+    const now = new Date().toISOString();
+    let mod = null;
+    for (const k of new Set(Object.keys(before).concat(Object.keys(r)))) {
+      if (TRACK_SKIP.has(k)) continue;
+      if (JSON.stringify(before[k]) !== JSON.stringify(r[k])) (mod = mod || Object.assign({}, r.mod))[k] = now;
+    }
+    if (mod) r.mod = mod;
+    r.updatedAt = now;
+  }
+  function stamp(r, keys) {
+    const now = new Date().toISOString();
+    r.mod = Object.assign({}, r.mod);
+    for (const k of keys) r.mod[k] = now;
+    r.updatedAt = now;
+  }
 
   PR.addRecord = function (rec, silent) {
     const now = new Date().toISOString();
     const r = Object.assign({
       id: PR.newId(), artist: '', album: '', year: null, genre: '', style: '', edition: 'Studioalbum', notes: '',
-      status: 'Erfasst', shelf: '', favorite: false, rating: 0, memo: ''
+      status: 'Erfasst', shelf: '', rating: 0, memo: ''
     }, rec, { addedAt: now, updatedAt: now });
+    delete r.favorite;
+    takeFav(r, rec);
+    if (r.wish && !shared() && me()) r.wishOf = me();
     if (!r.wish && (r.position === undefined || r.position === null)) r.position = PR.suggestPosition(r.artist);
     fitShelf(r, rec.shelf);
     state.doc.records.push(r);
@@ -115,11 +217,13 @@
     const r = PR.byId(id);
     if (!r) return null;
     const oldShelf = r.shelf || '';
+    const before = Object.assign({}, r);
+    patch = takeFav(r, patch);
     Object.assign(r, patch);
     // Reihen bleiben lückenlos: neue Reihe → ans Ende dieser Reihe, neuer Platz → Reihe von dort übernehmen
     if ('shelf' in patch && (patch.shelf || '') !== oldShelf) fitShelf(r, patch.shelf || '');
     else if ('position' in patch || patch.wish === false) fitShelf(r, '');
-    touch(r);
+    stampChanges(r, before);
     afterChange(silent);
     return r;
   };
@@ -130,8 +234,9 @@
     for (const id of ids) {
       const r = PR.byId(id);
       if (!r) continue;
-      Object.assign(r, typeof patch === 'function' ? patch(r) : patch);
-      touch(r);
+      const before = Object.assign({}, r);
+      Object.assign(r, takeFav(r, typeof patch === 'function' ? patch(r) : patch));
+      stampChanges(r, before);
       n++;
     }
     afterChange();
@@ -149,10 +254,19 @@
       removed.push({ idx, rec: state.doc.records[idx] });
     }
     state.doc.records = state.doc.records.filter((r) => !ids.includes(r.id));
-    for (const { rec } of removed) state.doc.deleted[rec.id] = now;
+    // In den Papierkorb (60 Tage, für alle Geräte); Albuminfos werden beim Zurückholen neu geladen
+    const trash = L.pruneTrash(Object.assign({}, state.doc.trash), 60);
+    const by = (PR.profile() || {}).name || '';
+    for (const { rec } of removed) {
+      state.doc.deleted[rec.id] = now;
+      const copy = Object.assign({}, rec);
+      delete copy.facts; delete copy.fame;
+      trash[rec.id] = { rec: copy, at: now, by };
+    }
+    state.doc.trash = trash;
     afterChange();
     if (!removed.length) return;
-    const label = removed.length === 1 ? `„${removed[0].rec.album}“ wurde entfernt.` : `${removed.length} Einträge wurden entfernt.`;
+    const label = removed.length === 1 ? `„${removed[0].rec.album}“ liegt jetzt im Papierkorb.` : `${removed.length} Einträge liegen jetzt im Papierkorb.`;
     PR.toast(label, {
       action: 'Rückgängig',
       onAction: () => {
@@ -168,11 +282,47 @@
   };
   PR.deleteRecord = (id) => PR.deleteRecords([id]);
 
+  /** Papierkorb: was diese Person zurückholen kann (fremde Wünsche nicht), neueste zuerst. */
+  PR.trashList = function () {
+    const have = new Set(state.doc.records.map((r) => r.id));
+    return Object.entries(state.doc.trash || {})
+      .filter(([id, e]) => e && e.rec && !e.purged && !have.has(id) && (!e.rec.wish || shared() || PR.wishOwner(e.rec) === me()))
+      .map(([id, e]) => Object.assign({ id }, e))
+      .sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+  };
+  PR.restoreFromTrash = function (ids) {
+    const now = new Date().toISOString();
+    const trash = Object.assign({}, state.doc.trash);
+    let n = 0;
+    for (const id of ids) {
+      const e = trash[id];
+      if (!e || !e.rec || PR.byId(id)) continue;
+      const r = Object.assign({}, e.rec, { updatedAt: now });
+      if (r.wish && !shared() && !PR.profiles().some((p) => p.id === r.wishOf)) r.wishOf = me();
+      if (state.doc.deleted) delete state.doc.deleted[id];
+      state.doc.records.push(r);
+      fitShelf(r, '');
+      trash[id] = Object.assign({}, e, { purged: true, at: now });
+      n++;
+    }
+    state.doc.trash = trash;
+    afterChange();
+    return n;
+  };
+  /** Papierkorb leeren (auf allen Geräten). */
+  PR.emptyTrash = function () {
+    const now = new Date().toISOString();
+    const trash = Object.assign({}, state.doc.trash);
+    for (const e of PR.trashList()) trash[e.id] = { at: now, purged: true };
+    state.doc.trash = trash;
+    afterChange();
+  };
+
   PR.toggleFavorite = function (id) {
     const r = PR.byId(id);
     if (!r) return;
-    PR.updateRecord(id, { favorite: !r.favorite });
-    return r.favorite;
+    PR.updateRecord(id, { favorite: !PR.isFav(r) });
+    return PR.isFav(r);
   };
 
   /** Platte von der Wunschliste ins Regal stellen. */
@@ -267,7 +417,7 @@
       if (!r) return;
       r.position = lo + ((hi - lo) * (k + 1)) / (ids.length + 1);
       if (target.shelf !== undefined && (r.shelf || '') !== (target.shelf || '')) r.shelf = target.shelf || '';
-      touch(r);
+      stamp(r, ['position', 'shelf']);
     });
     normalizePositions();
     afterChange();
@@ -278,7 +428,7 @@
     const order = PR.shelfOrder();
     const needs = order.some((r, i) => i > 0 && r.position - order[i - 1].position < 1e-6);
     if (!needs) return;
-    order.forEach((r, i) => { if (r.position !== i + 1) { r.position = i + 1; touch(r); } });
+    order.forEach((r, i) => { if (r.position !== i + 1) { r.position = i + 1; stamp(r, ['position']); } });
   }
 
   /** Regalabschnitt ab dieser Platte bis zum nächsten Abschnitt festlegen. */
@@ -291,7 +441,7 @@
     for (let i = start; i < order.length; i++) {
       if ((order[i].shelf || '') !== old) break;
       order[i].shelf = name;
-      touch(order[i]);
+      stamp(order[i], ['shelf']);
       n++;
     }
     afterChange();
@@ -312,7 +462,7 @@
     if (skip !== 'decade' && f.decades.size && !f.decades.has(String(L.decadeOf(r.year)))) return false;
     if (skip !== 'edition' && f.editions.size && !f.editions.has(r.edition || 'Studioalbum')) return false;
     if (skip !== 'shelf' && f.shelf && (r.shelf || '') !== f.shelf) return false;
-    if (skip !== 'fav' && f.fav && !r.favorite) return false;
+    if (skip !== 'fav' && f.fav && !PR.isFav(r)) return false;
     if (skip !== 'check' && f.check && r.status !== 'Prüfen') return false;
     if (skip !== 'dup' && f.dup && !state.dupIds.has(r.id)) return false;
     return true;
@@ -393,13 +543,18 @@
   PR.coverSrc = function (r, size) {
     if (!r || !r.cover || !r.cover.url) return '';
     let u = r.cover.url;
+    if (/^data:image\//.test(u)) return u; // eigenes Foto
+    // Am Computer immer das gespeicherte Originalbild: Es liegt schon auf dem Rechner und ist sofort da.
+    // (Eine kleinere Fassung wäre eine eigene Datei – beim Cover-Archiv dauert die je Bild 3–5 Sekunden.)
+    if (api.platform !== 'web') return 'cover://img/?u=' + encodeURIComponent(u);
+    // iPhone: kleinere Fassungen sparen Datenvolumen
     if (size && r.cover.source === 'apple') u = u.replace(/\/\d+x\d+bb\.jpg$/, '/' + size + 'x' + size + 'bb.jpg');
     if (size && size <= 250 && r.cover.source === 'caa') u = u.replace(/front-500$/, 'front-250');
-    // Im Browser (iPhone) über das schnelle Bild-Netz, am Computer über den lokalen Zwischenspeicher
-    if (api.platform === 'web') return L.coverProxy(u, size && size <= 250 ? 160 : 500);
-    return 'cover://img/?u=' + encodeURIComponent(u);
+    return L.coverProxy(u, size && size <= 250 ? 160 : 500);
   };
 
+  /** Kleines Vorschaubild (Auswahl der Ausgabe): iPhone über das Bild-Netz, Computer über den Zwischenspeicher. */
+  PR.coverThumb = (u) => (api.platform === 'web' ? L.coverProxy(u, 250) : 'cover://img/?u=' + encodeURIComponent(u));
   /** Bildadresse für beliebige Cover-URLs (Computer: lokaler Zwischenspeicher, iPhone: direkt). */
   PR.imgUrl = (u) => (api.platform === 'web' ? u : 'cover://img/?u=' + encodeURIComponent(u));
 
@@ -433,8 +588,8 @@
     const color = PR.genreColor(r.genre);
     const meta = [r.year || 'Jahr ?', r.style || r.genre].filter(Boolean).join(' · ');
     const sel = state.selecting && state.selected.has(r.id);
-    return `<div class="card${sel ? ' selected' : ''}" role="listitem" tabindex="0" data-id="${esc(r.id)}" style="--g:${color}" title="${esc(r.artist)} – ${esc(r.album)}"${canDrag() ? ' draggable="true"' : ''}>
-      <div class="art">${artHtml(r)}<span class="card-marks">${badgesHtml(r)}${r.favorite ? `<span class="card-heart" aria-label="Liebling">${PR.icons.heartFill}</span>` : ''}</span>${selectBox(r)}</div>
+    return `<div class="card${sel ? ' selected' : ''}" role="listitem" tabindex="0" data-id="${esc(r.id)}" style="--g:${color};${PR.vinylVars ? PR.vinylVars(r) : ''}" title="${esc(r.artist)} – ${esc(r.album)}"${canDrag() ? ' draggable="true"' : ''}>
+      <div class="art">${artHtml(r)}<span class="card-marks">${badgesHtml(r)}${PR.isFav(r) ? `<span class="card-heart" aria-label="Liebling">${PR.icons.heartFill}</span>` : ''}</span>${selectBox(r)}</div>
       <div class="caption">
         <p class="card-title">${esc(r.album)}</p>
         <p class="card-artist">${esc(r.artist)}</p>
@@ -457,7 +612,7 @@
       <span class="row-style"><span class="gdot"></span>${esc(r.style || r.genre || '')}</span>
       <span class="row-badges">${badgesHtml(r)}</span>
       <span class="row-rating">${PR.starsHtml(r.rating)}</span>
-      <span class="row-fav">${r.favorite ? PR.icons.heartFill : ''}</span>
+      <span class="row-fav">${PR.isFav(r) ? PR.icons.heartFill : ''}</span>
     </div>`;
   }
 
@@ -553,6 +708,7 @@
     spotMap = buildSpotMap();
     const asList = state.view === 'list';
     grid.classList.toggle('as-list', asList);
+    grid.classList.toggle('selecting-mode', state.selecting);
     const view = asList ? 'list|' : 'cards|';
     const items = [];
     const groupBy = groupOf();
@@ -580,7 +736,7 @@
     if (state.mode === 'wunsch' && !pool().length) {
       emptyTitle.textContent = 'Die Wunschliste ist noch leer';
       $('#empty-text').textContent = 'Über „Platte hinzufügen“ → „Auf die Wunschliste“ oder auf der Seite eines Interpreten Wünsche sammeln.';
-    } else if (state.mode === 'regal' && state.filters.fav && !pool().some((r) => r.favorite)) {
+    } else if (state.mode === 'regal' && state.filters.fav && !pool().some(PR.isFav)) {
       emptyTitle.textContent = 'Noch keine Favoriten';
       $('#empty-text').textContent = 'Öffne eine Platte und tippe auf „♡ Liebling“ – dann erscheint sie hier.';
     } else {
@@ -607,6 +763,15 @@
     $('#mode-wunsch').setAttribute('aria-pressed', state.mode === 'wunsch');
     $('#c-wish').textContent = nWish || '';
     $('#c-regal').textContent = PR.records().length || '';
+    // Mit Personen: klar machen, dass Wunschliste und Lieblinge jedem selbst gehören
+    $('#lbl-wish').textContent = shared() ? 'Wunschliste' : 'Meine Wunschliste';
+    $('#lbl-fav').textContent = shared() ? 'Lieblinge' : 'Meine Lieblinge';
+    const modes = $('.modes'), on = modes.querySelector('[aria-pressed="true"]');
+    if (on) {
+      if (!modes.style.getPropertyValue('--mode-y')) { modes.classList.add('no-anim'); requestAnimationFrame(() => requestAnimationFrame(() => modes.classList.remove('no-anim'))); }
+      modes.style.setProperty('--mode-y', on.offsetTop + 'px');
+      modes.style.setProperty('--mode-h', on.offsetHeight + 'px');
+    }
 
     // Genres
     const allGenres = Array.from(countBy(all, (r) => r.genre || '').keys()).filter(Boolean)
@@ -650,11 +815,14 @@
     $('#g-shelf').hidden = state.mode === 'wunsch';
 
     // Schnellfilter
-    const favN = PR.records().filter((r) => r.favorite).length;
+    const favN = PR.records().filter(PR.isFav).length;
     const chkN = base.filter((r) => passes(r, f, 'check') && r.status === 'Prüfen').length;
     const dupN = base.filter((r) => passes(r, f, 'dup') && state.dupIds.has(r.id)).length;
     $('#c-fav').textContent = favN || '';
     $('#c-check').textContent = chkN || '';
+    const trashN = PR.trashList().length;
+    $('#f-trash').hidden = !trashN;
+    $('#c-trash').textContent = trashN || '';
     $('#c-dup').textContent = dupN || '';
     $('#f-check').setAttribute('aria-pressed', f.check);
     $('#f-check').hidden = state.mode === 'wunsch';
@@ -714,6 +882,7 @@
     $('#sort').value = state.sort;
     $('#sort option[value="shelf"]').hidden = state.mode === 'wunsch';
     savePrefs();
+    if (PR.renderProfileChip) PR.renderProfileChip();
     if (PR.onRefresh) PR.onRefresh();
   }
   PR.refresh = refresh;
@@ -832,6 +1001,7 @@
   $('#f-style').addEventListener('change', (e) => { state.filters.style = e.target.value; refresh(); });
   $('#f-shelf').addEventListener('change', (e) => { state.filters.shelf = e.target.value; refresh(); });
   $('#f-check').addEventListener('click', () => { state.filters.check = !state.filters.check; refresh(); });
+  $('#f-trash').addEventListener('click', () => PR.openTrash());
   $('#f-dup').addEventListener('click', () => { state.filters.dup = !state.filters.dup; refresh(); });
   $('#f-reset').addEventListener('click', () => { PR.resetFilters(true, true); PR.toast('Alle Filter zurückgesetzt.'); });
   $('#empty-reset').addEventListener('click', () => PR.resetFilters(true, anyFilter() || !!state.filters.q));
@@ -846,7 +1016,7 @@
   $('#sel-edit').addEventListener('click', () => PR.openBulkEdit(Array.from(state.selected)));
   $('#sel-fav').addEventListener('click', () => {
     const ids = Array.from(state.selected);
-    const allFav = ids.every((id) => (PR.byId(id) || {}).favorite);
+    const allFav = ids.every((id) => PR.byId(id) && PR.isFav(PR.byId(id)));
     PR.bulkUpdate(ids, { favorite: !allFav });
     PR.toast(allFav ? 'Keine Lieblinge mehr.' : `${PR.plural(ids.length, 'Platte', 'Platten')} als Liebling markiert.`);
   });
@@ -933,7 +1103,8 @@
       PR.closeDetail && PR.drawerOpen && PR.drawerOpen() && PR.closeDetail();
       showView(t);
       toTop();
-    } else if (t === 'random') { if (state.mode === 'wunsch') PR.setMode('regal'); PR.openRandom(); }
+    } else if (t === 'add') { if (PR.drawerOpen && PR.drawerOpen()) PR.closeDetail(); PR.openForm(null, state.mode === 'wunsch' ? { wish: true } : null); }
+    else if (t === 'random') { if (state.mode === 'wunsch') PR.setMode('regal'); PR.openRandom(); }
     else if (t === 'more') PR.openMore();
   });
 
@@ -942,18 +1113,22 @@
     const m = PR.openModal(`
       <div class="modal-head"><h2>Mehr</h2><button class="close-x" data-close aria-label="Schließen">×</button></div>
       <div class="modal-body more-list">
-        <button data-more="add"><span data-icon="plus"></span><span><strong>${state.mode === 'wunsch' ? 'Neuer Wunsch' : 'Neue Platte'}</strong><small>${state.mode === 'wunsch' ? 'Auf die Wunschliste setzen' : 'Ins Regal stellen, auch per Barcode'}</small></span></button>
+        <button data-more="random"><span data-icon="dice"></span><span><strong>Was hören wir heute?</strong><small>Eine zufällige Platte, auf Wunsch zur Stimmung</small></span></button>
+        ${PR.profile() ? `<button data-more="profile"><span data-icon="user"></span><span><strong>Person wechseln</strong><small>Gerade: ${esc(PR.profile().name)}</small></span></button>` : ''}
         <button data-more="stats"><span data-icon="chart"></span><span><strong>Statistik</strong><small>Genres, Jahrzehnte, Top-Interpreten</small></span></button>
         <button data-more="select"><span data-icon="select"></span><span><strong>Mehrere auswählen</strong><small>Gemeinsam bearbeiten oder löschen</small></span></button>
         <button data-more="view"><span data-icon="${state.view === 'list' ? 'grid' : 'list'}"></span><span><strong>${state.view === 'list' ? 'Als Karten zeigen' : 'Als Liste zeigen'}</strong><small>Ansicht wechseln</small></span></button>
-        <button data-more="settings"><span data-icon="gear"></span><span><strong>Einstellungen</strong><small>Schriftgröße, Farben, Verbindung</small></span></button>
+        ${PR.trashList().length ? `<button data-more="trash"><span data-icon="trash"></span><span><strong>Papierkorb</strong><small>${PR.plural(PR.trashList().length, 'gelöschte Platte', 'gelöschte Platten')} zurückholen</small></span></button>` : ''}
+        <button data-more="settings"><span data-icon="gear"></span><span><strong>Einstellungen</strong><small>Farben, Schriftgröße, Verbindung</small></span></button>
         <button data-more="help"><span data-icon="help"></span><span><strong>Kurzanleitung</strong><small>So funktioniert das Plattenregal</small></span></button>
       </div>
       <div class="modal-foot"><button class="btn btn-ghost" data-close>Schließen</button></div>`, { size: 'narrow', label: 'Mehr' });
     m.querySelectorAll('[data-more]').forEach((b) => (b.onclick = () => {
       const k = b.dataset.more;
       PR.closeModal();
-      if (k === 'add') PR.openForm(null, state.mode === 'wunsch' ? { wish: true } : null);
+      if (k === 'random') { if (state.mode === 'wunsch') PR.setMode('regal'); PR.openRandom(); }
+      else if (k === 'profile') PR.openProfiles();
+      else if (k === 'trash') PR.openTrash();
       else if (k === 'stats') PR.openStats();
       else if (k === 'select') PR.setSelecting(true);
       else if (k === 'view') { state.view = state.view === 'list' ? 'cards' : 'list'; refresh(); }
@@ -1008,6 +1183,7 @@
     state.doc = pending ? L.mergeDocs(state.doc, doc) : doc;
     state.dupIds = L.duplicateIds(PR.records());
     refresh();
+    if (PR.profileGate) PR.profileGate(true); // eigene Person woanders gelöscht?
     PR.toast('Änderungen von einem anderen Gerät übernommen.');
   });
   if (api.onSyncError) api.onSyncError((msg) => PR.toast('Abgleich: ' + msg, { error: true, duration: 9000 }));
@@ -1031,7 +1207,7 @@
     { id: 'party', label: 'Party & tanzen', re: /funk|disco|house|big beat|synth.?pop|electropop|new wave|britpop|ska|garage|hip.?hop|deutschrap|dance|acid jazz|uk garage|latin reggae|reggae|pop rock|electronic/ },
     { id: 'laut', label: 'Laut & wild', re: /hard rock|grunge|punk|metal|garage|noise|industrial|hardcore|blues rock|alternative rock|post.?punk|gothic/ },
     { id: 'mitsingen', label: 'Zum Mitsingen', re: /deutsch|hamburger schule|pop rock|heartland|britpop|classic rock|indie pop|singer.?songwriter|soul|country/ },
-    { id: 'lieblinge', label: 'Nur Lieblinge', test: (r) => r.favorite },
+    { id: 'lieblinge', label: 'Nur Lieblinge', test: (r) => PR.isFav(r) },
     { id: 'top', label: 'Gut bewertet (4–5 ★)', test: (r) => (r.rating || 0) >= 4 }
   ];
   const moodMatch = (mood, r) => {
@@ -1089,6 +1265,7 @@
       $('#r-artist', m).textContent = r.artist;
       $('#r-year', m).textContent = r.year || '';
       $('#r-label', m).style.setProperty('--g', PR.genreColor(r.genre));
+      $('#platter', m).style.cssText = final && PR.vinylVars ? PR.vinylVars(r) : '';
       const cs = final ? PR.coverSrc(r, 300) : '';
       $('#r-label', m).classList.toggle('with-cover', !!cs);
       $('#r-label', m).style.backgroundImage = cs ? 'url("' + cs + '")' : '';
@@ -1127,6 +1304,8 @@
     document.documentElement.dataset.platform = s.platform;
     loadPrefs();
     refresh();
+    if (PR.profileGate) PR.profileGate();
+    if (PR.maybeTour) setTimeout(() => PR.maybeTour(), 1200);
     if (s.problem) PR.toast(s.problem, { duration: 12000 });
     if (s.updatedFrom) PR.toast(`Plattenregal wurde auf Version ${s.version} aktualisiert.`, { duration: 7000 });
     setTimeout(() => PR.startCoverSearch && PR.startCoverSearch(), 2500);

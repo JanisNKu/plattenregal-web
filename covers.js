@@ -39,7 +39,7 @@
     }
     if (running) return;
     // Zuerst die gerade angezeigten Platten, dann der Rest
-    const order = (PR.state.current || []).concat(PR.shelfOrder(), PR.wishes());
+    const order = (PR.state.current || []).concat(PR.shelfOrder(), PR.allWishes());
     const queue = Array.from(new Set(order.filter(needsCover).map((r) => r.id)));
     if (!queue.length) return;
     running = true;
@@ -100,7 +100,7 @@
   }
   PR.startTracklistLoad = async function () {
     if (api.platform === 'web' || tlRunning) return;
-    const queue = PR.shelfOrder().concat(PR.wishes()).filter(needsTracklist).map((r) => r.id);
+    const queue = PR.shelfOrder().concat(PR.allWishes()).filter(needsTracklist).map((r) => r.id);
     if (!queue.length) return;
     tlRunning = true;
     let done = 0, failures = 0;

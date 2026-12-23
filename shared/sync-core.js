@@ -81,7 +81,7 @@
   /** Fingerabdruck des Inhalts (um unnötiges Hochladen zu vermeiden). */
   async function fingerprint(doc) {
     const recs = (doc.records || []).slice().sort((a, b) => (a.id < b.id ? -1 : 1));
-    const text = JSON.stringify([recs, doc.deleted || {}, doc.settings || {}]);
+    const text = JSON.stringify([recs, doc.deleted || {}, doc.settings || {}].concat(doc.profiles ? [doc.profiles] : [], doc.trash ? [doc.trash] : []));
     const hash = await subtle.digest('SHA-256', new TextEncoder().encode(text));
     return bytesToB64(new Uint8Array(hash));
   }

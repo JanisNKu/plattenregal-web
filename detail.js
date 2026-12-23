@@ -190,18 +190,18 @@
     $('#d-info').innerHTML = `
       <div class="d-topbar">
         <button class="d-back" id="d-back" aria-label="Zurück zur Übersicht"><span aria-hidden="true">‹</span> Zurück</button>
-        <button class="d-favbtn ${r.favorite ? 'on' : ''}" id="d-fav2" aria-pressed="${!!r.favorite}">${r.favorite ? PR.icons.heartFill : PR.icons.heart}<span>${r.favorite ? 'Liebling' : 'Als Liebling'}</span></button>
+        <button class="d-favbtn ${PR.isFav(r) ? 'on' : ''}" id="d-fav2" aria-pressed="${PR.isFav(r)}">${PR.isFav(r) ? PR.icons.heartFill : PR.icons.heart}<span>${PR.isFav(r) ? 'Liebling' : 'Als Liebling'}</span></button>
       </div>
       <div class="sleeve" style="--g:${color}">
         <div class="sleeve-top">
           <span class="sleeve-year">${r.year || 'Jahr unbekannt'}</span>
           <div style="display:flex;gap:8px">
-            <button class="icon-round labeled ${r.favorite ? 'fav' : ''}" id="d-fav" title="${r.favorite ? 'Kein Liebling mehr' : 'Als Liebling markieren'}" aria-pressed="${!!r.favorite}">${r.favorite ? PR.icons.heartFill : PR.icons.heart}<span>${r.favorite ? 'Liebling' : 'Als Liebling'}</span></button>
+            <button class="icon-round labeled ${PR.isFav(r) ? 'fav' : ''}" id="d-fav" title="${PR.isFav(r) ? 'Kein Liebling mehr' : 'Als Liebling markieren'}" aria-pressed="${PR.isFav(r)}">${PR.isFav(r) ? PR.icons.heartFill : PR.icons.heart}<span>${PR.isFav(r) ? 'Liebling' : 'Als Liebling'}</span></button>
             <button class="icon-round labeled" id="d-close" title="Schließen">${PR.icons.close}<span>Schließen</span></button>
           </div>
         </div>
         <div class="sleeve-main">
-          <div class="art sleeve-art">${PR.artHtml(r)}</div>
+          <div class="sleeve-wrap"><span class="sleeve-disc" aria-hidden="true" style="${PR.vinylVars(r)}"><i></i></span><div class="art sleeve-art">${PR.artHtml(r)}</div></div>
           <div class="sleeve-text">
             <h2>${esc(r.album)}</h2>
             <p class="artist"><button class="artist-link" id="d-artist" title="Alle Platten von ${esc(r.artist)}">${esc(r.artist)}</button></p>
@@ -236,6 +236,20 @@
         </div>
       </div>
       <div class="section">
+        <h3>${r.wish ? 'Gewünschte Ausgabe' : 'Eure Ausgabe'}</h3>
+        <div class="pressing-box">
+          <span class="vinyl-preview vinyl-mini" style="--g:${color};${PR.vinylVars(r)}" aria-hidden="true"><i></i></span>
+          <div class="pressing-text">
+            <p><strong>Platte: ${esc(PR.vinylLabel(r.vinyl))}</strong></p>
+            <p class="muted">${r.pressing ? esc([r.pressing.year, r.pressing.country, r.pressing.formats, r.pressing.note].filter(Boolean).join(' · ')) : r.cover && r.cover.source === 'photo' ? 'Cover: eigenes Foto' : 'Standard-Cover'}</p>
+            <div class="btn-row" style="margin-top:8px">
+              <button class="btn btn-soft btn-sm" id="d-look"><span data-icon="camera"></span>Anderes Cover / Ausgabe</button>
+              <button class="btn btn-ghost btn-sm" id="d-color">Farbe der Platte</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="section">
         <h3>Unsere Bewertung</h3>
         <div class="rate" id="d-rate" role="group" aria-label="Bewertung">${[1, 2, 3, 4, 5].map((n) => `<button data-rate="${n}" class="${(r.rating || 0) >= n ? 'on' : ''}" title="${n} von 5 Sternen" aria-label="${n} Sterne">★</button>`).join('')}</div>
         ${r.rating ? '<button class="link-btn" id="d-rate-clear" style="margin-left:12px">Bewertung entfernen</button>' : ''}
@@ -258,6 +272,8 @@
       </div>`;
     PR.fillIcons($('#d-info'));
     $('#d-close').onclick = () => PR.closeDetail();
+    $('#d-look').onclick = () => PR.openLook(r.id, 'cover');
+    $('#d-color').onclick = () => PR.openLook(r.id, 'color');
     $('#d-back').onclick = () => PR.closeDetail();
     $('#d-fav2').onclick = () => $('#d-fav').click();
     $('#d-fav').onclick = () => {
@@ -615,6 +631,9 @@
     const bar = row && row.querySelector('.track-progress span');
     if (bar && audio.duration) bar.style.width = (audio.currentTime / audio.duration) * 100 + '%';
   });
+  // Schallplatte in der Detailansicht dreht sich, solange eine Hörprobe läuft
+  audio.addEventListener('playing', () => drawer.classList.add('spinning'));
+  ['pause', 'ended', 'emptied', 'error'].forEach((ev) => audio.addEventListener(ev, () => drawer.classList.remove('spinning')));
   audio.addEventListener('play', () => {
     const row = rowOf(playingIdx);
     if (row) row.querySelector('.track-play').innerHTML = `<span data-icon="pause">${PR.icons.pause}</span>`;

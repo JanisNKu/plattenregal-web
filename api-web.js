@@ -345,6 +345,7 @@
     barcodeLookup: (code) => online.barcodeLookup(code),
     albumFacts: (rec, bg) => online.albumFacts(rec, bg),
     albumFame: (rec, opts) => online.albumFame(rec, opts),
+    albumEditions: (rec) => online.albumEditions(rec),
     cameraAccess: async () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
     openExternal: async (url) => openOutside(url),
 

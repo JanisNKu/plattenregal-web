@@ -11,15 +11,13 @@
     { id: 'display', icon: 'palette', label: 'Darstellung', render: renderDisplay },
     { id: 'sync', icon: 'phone', label: WEB ? 'Verbindung' : 'iPhone & Abgleich', render: (box) => PR.renderSyncSection(box) },
     { id: 'data', icon: 'safe', label: 'Daten & Sicherung', render: renderData, desktop: true },
-    { id: 'music', icon: 'music', label: WEB ? 'Musik' : 'Musik & Cover', render: renderMusic },
+    { id: 'music', icon: 'music', label: 'Cover', render: renderMusic, desktop: true },
     { id: 'about', icon: WEB ? 'help' : 'update', label: WEB ? 'Hilfe' : 'Updates & Hilfe', render: renderAbout }
   ].filter((t) => !WEB || !t.desktop);
   let lastTab = 'display';
 
-  /** Einstellungen öffnen. tab: 'display' | 'sync' | 'data' | 'music' | 'about' ('lastfm' springt zum Schlüsselfeld). */
+  /** Einstellungen öffnen. tab: 'display' | 'sync' | 'data' | 'music' | 'about'. */
   PR.openSettings = function (tab) {
-    const focusLastfm = tab === 'lastfm';
-    if (focusLastfm) tab = 'music';
     const m = PR.openModal(`
       <div class="modal-head"><h2>Einstellungen</h2><button class="close-x" data-close aria-label="Schließen">×</button></div>
       <div class="st-layout">
@@ -54,7 +52,6 @@
       $('#st-tab-' + lastTab, m).focus();
     });
     show(tab || lastTab);
-    if (focusLastfm) setTimeout(() => { const lf = $('#st-lastfm', m); if (lf) lf.focus(); }, 60);
   };
 
   /* ---------- Darstellung ---------- */
@@ -84,7 +81,16 @@
       box.querySelectorAll('[data-fs]').forEach((b) => b.setAttribute('aria-pressed', String(String(d.fs) === b.dataset.fs)));
       $('#st-contrast', box).setAttribute('aria-pressed', String(d.contrast));
     };
-    box.querySelectorAll('[data-theme-id]').forEach((b) => (b.onclick = () => { PR.display.set({ theme: b.dataset.themeId }); update(); }));
+    box.querySelectorAll('[data-theme-id]').forEach((b) => (b.onclick = () => {
+      const go = () => { PR.display.set({ theme: b.dataset.themeId }); update(); };
+      // Neues Theme breitet sich als Kreis vom angeklickten Feld aus
+      if (!document.startViewTransition || PR.display.get().theme === b.dataset.themeId || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return go();
+      const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+      document.startViewTransition(go).ready.then(() => document.documentElement.animate(
+        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
+        { duration: 650, easing: 'cubic-bezier(.2, .8, .2, 1)', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
+    }));
     box.querySelectorAll('[data-fs]').forEach((b) => (b.onclick = () => { PR.display.set({ fs: parseInt(b.dataset.fs, 10) }); update(); }));
     $('#st-contrast', box).onclick = () => { PR.display.set({ contrast: !PR.display.get().contrast }); update(); };
     PR.onDisplayChange = update;
@@ -157,40 +163,17 @@
     }));
   }
 
-  /* ---------- Musik & Cover ---------- */
+  /* ---------- Cover (nur Computer) ---------- */
   function renderMusic(box) {
     const cs = PR.coverStats();
     box.innerHTML = `
-      <section class="settings-section desktop-only">
+      <section class="settings-section">
         <h3>Cover</h3>
         <p>Originalcover für <strong>${cs.withCover} von ${cs.total}</strong> Platten${cs.missing ? `, für ${cs.missing} gibt es bisher keins` : ''}. Neue werden von selbst gesucht.</p>
         <div class="btn-row"><button class="btn btn-soft btn-sm" id="st-cover"><span data-icon="search"></span>Fehlende Cover erneut suchen</button></div>
         <p class="hint" style="margin-top:10px">Falsches Cover? In der Platte „Falsches Album? Richtiges auswählen“ öffnen.</p>
-      </section>
-      <section class="settings-section">
-        <h3>Last.fm</h3>
-        <p>Zeigt, wie viele Menschen ein Album hören. Dafür braucht es einen kostenlosen Schlüssel. Er gilt auf allen Geräten.</p>
-        <p class="hint" id="st-lastfm-state" style="margin:0 0 8px"></p>
-        <div class="manual-code"><input id="st-lastfm" placeholder="Last.fm API key (32 Zeichen)" autocomplete="off" spellcheck="false" value=""><button type="button" class="btn btn-soft btn-sm" data-paste="#st-lastfm" data-paste-then="#st-lastfm-save"><span data-icon="paste"></span>Einfügen</button><button class="btn btn-soft btn-sm" id="st-lastfm-save">Speichern</button></div>
-        <details class="sy-more"><summary>So bekommt man den Schlüssel</summary>
-          <ol class="steps" style="margin-top:8px"><li>Bei Last.fm anmelden und ein <button class="link-btn" id="st-lastfm-link">API-Konto anlegen</button>. Als Name reicht „Plattenregal“.</li><li>Den angezeigten „API key“ kopieren und oben einfügen.</li></ol>
-        </details>
       </section>`;
     $('#st-cover', box).onclick = () => { PR.startCoverSearch(true); PR.toast('Die Cover-Suche läuft im Hintergrund – Fortschritt unten links.'); };
-    const lf = $('#st-lastfm', box), state = $('#st-lastfm-state', box);
-    const key = PR.getSetting('lastfmKey') || '';
-    lf.value = key;
-    state.textContent = key ? '✓ Schlüssel ist eingetragen.' : 'Noch kein Schlüssel eingetragen.';
-    $('#st-lastfm-link', box).onclick = () => api.openExternal('https://www.last.fm/api/account/create');
-    $('#st-lastfm-save', box).onclick = () => {
-      const v = lf.value.trim();
-      if (v && !/^[0-9a-f]{32}$/i.test(v)) { PR.toast('Ein Last.fm-Schlüssel besteht aus 32 Zeichen (0–9, a–f).', { error: true }); return; }
-      PR.setSetting('lastfmKey', v);
-      // Zwischengespeicherte Erfolgsdaten neu laden lassen
-      for (const r of PR.all()) if (r.fame && !r.fame.lastfm) delete r.fame;
-      state.textContent = v ? '✓ Schlüssel gespeichert.' : 'Schlüssel entfernt.';
-      PR.toast(v ? 'Last.fm-Schlüssel gespeichert.' : 'Last.fm-Schlüssel entfernt.');
-    };
   }
 
   /* ---------- Updates & Hilfe ---------- */
@@ -206,8 +189,11 @@
   }
 
   async function renderAbout(box) {
-    const help = `<section class="settings-section"><h3>Hilfe</h3><div class="btn-row"><button class="btn btn-soft btn-sm" id="st-help"><span data-icon="help"></span>Kurzanleitung öffnen</button></div></section>`;
-    const bindHelp = () => { $('#st-help', box).onclick = () => { PR.closeModal(true); PR.openHelp(); }; };
+    const help = `<section class="settings-section"><h3>Hilfe</h3><div class="btn-row"><button class="btn btn-soft btn-sm" id="st-tour"><span data-icon="info"></span>Rundgang zeigen</button><button class="btn btn-soft btn-sm" id="st-help"><span data-icon="help"></span>Kurzanleitung öffnen</button></div></section>`;
+    const bindHelp = () => {
+      $('#st-help', box).onclick = () => { PR.closeModal(true); PR.openHelp(); };
+      $('#st-tour', box).onclick = () => { PR.closeModal(true); setTimeout(() => PR.startTour(), 250); };
+    };
     const ver = esc(PR.state.version || '');
     if (WEB) {
       box.innerHTML = `<section class="settings-section"><h3>Plattenregal ${ver}</h3><p>Neue Versionen lädt die App von selbst im Hintergrund. Sie sind beim nächsten Öffnen da.</p></section>${help}`;
@@ -320,7 +306,8 @@
   /* ---------- Excel ---------- */
   PR.exportExcel = async function () {
     try {
-      const file = await api.exportExcel(PR.all());
+      // „Liebling“ in der Tabelle = Lieblinge der Person, die gerade dran ist
+      const file = await api.exportExcel(PR.all().map((r) => Object.assign({}, r, { favorite: PR.isFav(r) })));
       if (file) PR.toast('Excel-Datei gespeichert.', { action: 'Im Ordner zeigen', onAction: () => api.showFile(file) });
     } catch (e) { PR.toast('Export fehlgeschlagen: ' + e.message, { error: true, duration: 8000 }); }
   };
@@ -363,6 +350,8 @@
     PR.openModal(`
       <div class="modal-head"><h2>Kurzanleitung</h2><button class="close-x" data-close aria-label="Schließen">×</button></div>
       <div class="modal-body help">
+        <h3>Personen</h3>
+        <p>Oben auf den eigenen Namen klicken, um die Person zu wechseln oder eine neue anzulegen. Jede Person hat eigene Lieblinge und eine eigene Wunschliste, die Sammlung gehört allen. <button class="link-btn" id="h-tour">Rundgang noch einmal zeigen</button></p>
         <h3>Schrift und Farben</h3>
         <p>Unter <b>Einstellungen → Darstellung</b> gibt es sechs Farbthemen und drei Schriftgrößen. „Kräftigere Farben“ macht blasse Schrift deutlicher. Das gilt jeweils für das Gerät, auf dem man es einstellt.</p>
         <h3>Stöbern</h3>
@@ -406,6 +395,8 @@
         </ul>
       </div>
       <div class="modal-foot"><button class="btn btn-primary" data-close>Alles klar</button></div>`, { label: 'Kurzanleitung' });
+    const t = $('#h-tour');
+    if (t) t.onclick = () => { PR.closeModal(true); setTimeout(() => PR.startTour(), 250); };
   };
 
   PR.openWelcome = function () {

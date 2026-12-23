@@ -94,7 +94,7 @@
     loading.add('m' + r.id);
     if (!silent) render();
     try {
-      const fame = await api.albumFame(query(r), { lastfmKey: PR.getSetting('lastfmKey') });
+      const fame = await api.albumFame(query(r));
       if (PR.byId(r.id)) PR.updateRecord(r.id, { fame }, true);
     } catch (e) {
       if (!silent && my === token) PR.toast('Erfolgsdaten: ' + e.message, { error: true });
@@ -209,14 +209,12 @@
     if (!m.best && !charts.length && !certs.length) html += '<p class="muted">Für diese Platte gibt es keine Chart- oder Verkaufsdaten.</p>';
     // Beliebtheit heute
     const pop = [];
-    if (m.lastfm) pop.push(`<span><b>${fmtCompact(m.lastfm.listeners)}</b> Hörer · <b>${fmtCompact(m.lastfm.playcount)}</b> Wiedergaben <button class="link-btn" data-ext="${esc(m.lastfm.url)}">Last.fm</button></span>`);
     if (m.deezer) pop.push(`<span><b>${fmtNum(m.deezer.fans)}</b> Fans <button class="link-btn" data-ext="${esc(m.deezer.url)}">Deezer</button></span>`);
     if (pop.length) html += `<div class="fame-row"><span class="fame-label">Beliebtheit heute</span><div class="pop">${pop.join('')}</div></div>`;
-    if (!m.lastfm) html += `<p class="hint">${m.lastfmError ? esc(m.lastfmError) + ' ' : ''}Mit einem kostenlosen Last.fm-Schlüssel erscheinen hier auch Hörer- und Abspielzahlen – <button class="link-btn" data-open-settings>in den Einstellungen eintragen</button>.</p>`;
     // Vergleich mit den eigenen Platten des Interpreten
     const ak = L.artistKey(r.artist);
     const mine = PR.records().filter((x) => L.artistKey(x.artist) === ak && x.fame);
-    const metric = (x) => (x.fame.lastfm ? x.fame.lastfm.listeners : x.fame.deezer ? x.fame.deezer.fans : null);
+    const metric = (x) => (x.fame.deezer ? x.fame.deezer.fans : null);
     const scored = mine.filter((x) => metric(x) !== null);
     if (scored.length >= 2 && metric(r) !== null) {
       scored.sort((a, b) => metric(b) - metric(a));
@@ -234,7 +232,6 @@
   function bind(r) {
     const root = document.getElementById('drawer');
     root.querySelectorAll('[data-ext]').forEach((b) => (b.onclick = () => api.openExternal(b.dataset.ext)));
-    root.querySelectorAll('[data-open-settings]').forEach((b) => (b.onclick = () => PR.openSettings('lastfm')));
     root.querySelectorAll('[data-fame-reload]').forEach((b) => (b.onclick = () => loadFame(PR.byId(r.id), token)));
     root.querySelectorAll('[data-year]').forEach((b) => (b.onclick = () => {
       PR.closeDetail();

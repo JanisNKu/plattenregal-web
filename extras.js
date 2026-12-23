@@ -21,7 +21,7 @@
     const artists = countBy(recs, (r) => L.artistKey(r.artist));
     const artistName = new Map();
     for (const r of recs) if (!artistName.has(L.artistKey(r.artist))) artistName.set(L.artistKey(r.artist), r.artist);
-    const favs = recs.filter((r) => r.favorite).length;
+    const favs = recs.filter(PR.isFav).length;
     const rated = recs.filter((r) => r.rating);
     const avg = rated.length ? (rated.reduce((s, r) => s + r.rating, 0) / rated.length) : 0;
     const withYear = recs.filter((r) => r.year).sort((a, b) => a.year - b.year);
@@ -93,7 +93,7 @@
   function miniHtml(r, extra) {
     return `<div class="mini" data-open="${esc(r.id || '')}" style="--g:${PR.genreColor(r.genre)}">
       <div class="art">${PR.artHtml(r, 300)}</div>
-      <p>${esc(r.album)}</p><small>${r.year || ''}${r.edition && r.edition !== 'Studioalbum' ? ' · ' + esc(r.edition) : ''}${r.favorite ? ' · ♥' : ''}${r.rating ? ' · ' + '★'.repeat(r.rating) : ''}</small>
+      <p>${esc(r.album)}</p><small>${r.year || ''}${r.edition && r.edition !== 'Studioalbum' ? ' · ' + esc(r.edition) : ''}${r.id && PR.isFav(r) ? ' · ♥' : ''}${r.rating ? ' · ' + '★'.repeat(r.rating) : ''}</small>
       ${extra || ''}
     </div>`;
   }

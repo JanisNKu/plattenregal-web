@@ -3,7 +3,7 @@
  *  - Apple iTunes Search API: Albumvorschläge, Titellisten, Hörproben, Cover
  *  - MusicBrainz + Cover Art Archive: Erstveröffentlichung, Stil, Originalcover, Album-Infos
  *  - Wikipedia/Wikidata: Kurztext, Charts, Auszeichnungen
- *  - Deezer (Fans) und Last.fm (Hörer, mit eigenem Schlüssel)
+ *  - Deezer (Fans)
  * Die Umgebung liefert nur die Funktion zum Abrufen (fetchJson).
  */
 (function (root, factory) {
@@ -373,6 +373,37 @@
     return Array.from(byKey.values()).sort((a, b) => (a.year || 0) - (b.year || 0));
   }
 
+  /** „2× 12" Vinyl“ statt einer Liste gleicher Formate. */
+  function summarizeFormats(formats) {
+    const count = new Map();
+    for (const f of formats) count.set(f, (count.get(f) || 0) + 1);
+    return Array.from(count.entries()).map(([f, n]) => (n > 1 ? n + '× ' : '') + f).join(' + ');
+  }
+
+  /** Eine Ausgabe (MusicBrainz-Release) mit Cover, Formaten und – falls beschrieben – Plattenfarbe. */
+  function editionOf(r) {
+    const formats = (r.media || []).map((m) => m.format || '').filter(Boolean);
+    const vinyl = formats.some((f) => /vinyl/i.test(f));
+    const note = r.disambiguation || '';
+    return {
+      id: r.id, title: r.title, year: parseInt((r.date || '').slice(0, 4), 10) || null, country: r.country || '',
+      formats: summarizeFormats(formats), vinyl, note, barcode: r.barcode || '',
+      color: vinyl ? logic.parseVinylColor(note + ' ' + (r.packaging || '')) : null,
+      thumb: `https://coverartarchive.org/release/${r.id}/front-250`, url: `https://coverartarchive.org/release/${r.id}/front-500`
+    };
+  }
+
+  /** Alle Ausgaben eines Albums mit eigenem Cover, Vinyl zuerst (z. B. Deluxe, farbiges Vinyl, Neuauflagen). */
+  async function albumEditions(rec) {
+    let gid = rec.mbid;
+    if (!gid) { const g = await mbFindGroup(rec.artist, rec.album, rec.year); gid = g && g.id; }
+    if (!gid) return { group: null, editions: [] };
+    const data = await mbGet(`https://musicbrainz.org/ws/2/release?release-group=${gid}&inc=media&fmt=json&limit=100`);
+    const list = (data.releases || []).filter((r) => r['cover-art-archive'] && r['cover-art-archive'].front).map(editionOf);
+    list.sort((a, b) => (b.vinyl - a.vinyl) || (!!b.color - !!a.color) || ((a.year || 9999) - (b.year || 9999)));
+    return { group: gid, editions: list.slice(0, 60) };
+  }
+
   async function barcodeLookup(code) {
     code = String(code || '').replace(/\D/g, '');
     if (code.length < 8 || code.length > 14) throw new Error('Das sieht nicht wie ein Strichcode aus (8 bis 14 Ziffern).');
@@ -390,12 +421,16 @@
             if (y) year = y;
           }
         } catch {}
+        // Der Strichcode gehört zu genau einer Ausgabe: deren Cover und Farbe nehmen, sonst das allgemeine
+        const ed = editionOf(rel);
         let cover = null;
-        if (rg.id && await caaHasFront(rg.id)) cover = { url: `https://coverartarchive.org/release-group/${rg.id}/front-500`, source: 'caa', mbid: rg.id };
+        if (rel['cover-art-archive'] && rel['cover-art-archive'].front) cover = { url: ed.url, source: 'caa', mbid: rg.id, release: rel.id, chosen: true };
+        else if (rg.id && await caaHasFront(rg.id)) cover = { url: `https://coverartarchive.org/release-group/${rg.id}/front-500`, source: 'caa', mbid: rg.id };
         const sec = rg['secondary-types'] || [];
         const edition = sec.includes('Live') ? 'Live' : sec.includes('Compilation') ? 'Best-of' : (rg['primary-type'] === 'Single' || rg['primary-type'] === 'EP') ? 'Single/EP' : null;
         const formats = Array.from(new Set((rel.media || []).map((m) => m.format).filter(Boolean)));
-        return { artist: creditName(rel), album: rel.title, year, edition, cover, formats, source: 'musicbrainz' };
+        const pressing = { release: rel.id, year: ed.year, country: ed.country, formats: ed.formats, note: ed.note };
+        return Object.assign({ artist: creditName(rel), album: rel.title, year, edition, cover, formats, pressing, source: 'musicbrainz' }, ed.color ? { vinyl: Object.assign({}, ed.color, { source: 'auto' }) } : {});
       }
     } catch { /* weiter mit Apple */ }
     const data = await appleGet(`https://itunes.apple.com/lookup?upc=${code}&entity=album&country=${COUNTRY}`, false);
@@ -641,18 +676,6 @@
     } catch { return null; }
   }
 
-  async function lastfmInfo(rec, key) {
-    if (!key) return null;
-    const data = await fetchJson(`https://ws.audioscrobbler.com/2.0/?method=album.getinfo&artist=${encodeURIComponent(rec.artist)}&album=${encodeURIComponent(rec.album)}&autocorrect=1&api_key=${encodeURIComponent(key)}&format=json`, { timeout: 12000 });
-    if (data.error) {
-      if (data.error === 10 || data.error === 26) throw new Error('Der Last.fm-Schlüssel ist ungültig.');
-      return null;
-    }
-    const a = data.album;
-    if (!a) return null;
-    return { listeners: parseInt(a.listeners, 10) || 0, playcount: parseInt(a.playcount, 10) || 0, url: a.url || '' };
-  }
-
   /** Erfolg & Beliebtheit einer Platte zusammentragen. */
   async function albumFame(rec, opts) {
     opts = opts || {};
@@ -677,13 +700,12 @@
       }
     } catch {}
     out.deezer = await deezerFans(rec);
-    try { out.lastfm = await lastfmInfo(rec, opts.lastfmKey); } catch (e) { out.lastfmError = e.message; }
     return out;
   }
 
   return {
     MATCH_VERSION, FACTS_VERSION, FAME_VERSION,
     suggestAlbums, findAppleAlbum, appleTracks, appleSearch, musicbrainzInfo, findCover, artistAlbums, barcodeLookup,
-    albumFacts, albumFame, parseWikiSuccess
+    albumFacts, albumFame, albumEditions, parseWikiSuccess
   };
 });

@@ -270,6 +270,107 @@
 
   /* ---------------- Zusammenführen (zwei Rechner, Cloud-Ordner) ---------------- */
 
+  /** Favoriten je Person: { profilId: { on, at } } – je Person gewinnt die jüngere Angabe. */
+  function mergeFavs(a, b) {
+    if (!a && !b) return undefined;
+    const out = Object.assign({}, a || {});
+    for (const [k, v] of Object.entries(b || {})) if (!out[k] || (v && (v.at || '') > (out[k].at || ''))) out[k] = v;
+    return out;
+  }
+
+  /** Profile (Personen): beide Listen vereinen, je Profil gewinnt die jüngere Änderung (auch „gelöscht“). */
+  function mergeProfiles(a, b) {
+    if (!a && !b) return undefined;
+    const map = new Map();
+    for (const p of (b || []).concat(a || [])) {
+      const o = map.get(p.id);
+      if (!o || (p.updatedAt || '') > (o.updatedAt || '')) map.set(p.id, p);
+    }
+    return Array.from(map.values()).sort((x, y) => (x.createdAt || '').localeCompare(y.createdAt || '') || (x.id < y.id ? -1 : 1));
+  }
+
+  /** Papierkorb: { id: { rec, at, by, purged? } } – je Eintrag gewinnt die jüngere Angabe. */
+  function mergeTrash(a, b) {
+    if (!a && !b) return undefined;
+    const out = Object.assign({}, a || {});
+    for (const [k, v] of Object.entries(b || {})) if (!out[k] || (v && (v.at || '') > (out[k].at || ''))) out[k] = v;
+    return out;
+  }
+  /** Einträge, die älter als „days“ Tage sind, entfernen. */
+  function pruneTrash(trash, days) {
+    if (!trash) return trash;
+    const limit = new Date(Date.now() - (days || 60) * 864e5).toISOString();
+    const out = {};
+    for (const [k, v] of Object.entries(trash)) if (v && (v.at || '') >= limit) out[k] = v;
+    return out;
+  }
+
+  /* ---------------- Plattenfarben ---------------- */
+  const VINYL_COLORS = [
+    { id: 'black', name: 'Schwarz', hex: '#151515', words: ['black', 'schwarz', 'noir'] },
+    { id: 'white', name: 'Weiß', hex: '#ecebe6', words: ['white', 'weiss', 'weiß', 'blanc', 'milky'] },
+    { id: 'clear', name: 'Durchsichtig', hex: '#d8d3c6', words: ['clear', 'crystal', 'klar', 'glasklar'] },
+    { id: 'red', name: 'Rot', hex: '#c62f2f', words: ['red', 'rot', 'rouge', 'crimson', 'blood', 'ruby', 'scarlet'] },
+    { id: 'orange', name: 'Orange', hex: '#e8792a', words: ['orange', 'tangerine'] },
+    { id: 'yellow', name: 'Gelb', hex: '#f0c419', words: ['yellow', 'gelb', 'canary'] },
+    { id: 'gold', name: 'Gold', hex: '#cfa13a', words: ['gold', 'golden'] },
+    { id: 'green', name: 'Grün', hex: '#2e9e5b', words: ['green', 'grün', 'gruen', 'emerald', 'mint'] },
+    { id: 'blue', name: 'Blau', hex: '#2f6fd6', words: ['blue', 'blau', 'cyan', 'navy', 'turquoise', 'aqua'] },
+    { id: 'purple', name: 'Lila', hex: '#8a46b8', words: ['purple', 'violet', 'lila', 'lilac', 'lavender'] },
+    { id: 'pink', name: 'Pink', hex: '#e46aa5', words: ['pink', 'rosa', 'magenta'] },
+    { id: 'silver', name: 'Silber', hex: '#b8bcc4', words: ['silver', 'silber'] },
+    { id: 'grey', name: 'Grau', hex: '#7c8087', words: ['grey', 'gray', 'grau', 'smoke', 'smoky'] },
+    { id: 'brown', name: 'Braun', hex: '#7b4a26', words: ['brown', 'braun', 'coffee'] },
+    { id: 'cream', name: 'Creme', hex: '#eadcbc', words: ['cream', 'bone', 'beige'] }
+  ];
+  /** Farbe aus einem Text wie „Red Translucent Vinyl“ oder „rot-weiß marmoriert“ – oder null. */
+  function parseVinylColor(text) {
+    const t = normalize(text);
+    if (!t) return null;
+    const words = t.split(' ');
+    const translucent = /\b(translucent|transparent|durchsichtig|see through|seethrough|clear|crystal)\b/.test(t);
+    const pattern = /\b(marbled?|marmoriert|swirl|swirled|galaxy|smoke|smoky)\b/.test(t) ? 'marbled' : /\b(splatter|splattered|gesprenkelt|spritzer)\b/.test(t) ? 'splatter' : '';
+    let found = null;
+    for (const w of words) {
+      const c = VINYL_COLORS.find((x) => x.words.includes(w));
+      if (c && !(c.id === 'clear' && found)) { if (!found || found.id === 'clear') found = c; if (found.id !== 'clear') break; }
+    }
+    if (!found && translucent) found = VINYL_COLORS.find((x) => x.id === 'clear');
+    if (!found || (found.id === 'black' && !pattern)) return null; // schwarz ist der Normalfall
+    return { color: found.id, translucent: translucent || found.id === 'clear', pattern };
+  }
+
+  /**
+   * Zwei Stände derselben Platte zusammenführen. Grundsätzlich gewinnt der jüngere Stand. Weiß der ältere aber
+   * (über record.mod = { feld: Zeitpunkt }), dass er ein Feld später geändert hat, behält er dieses Feld –
+   * so geht z. B. die Notiz des einen nicht verloren, wenn der andere gleichzeitig die Farbe ändert.
+   */
+  function mergeRecord(a, b) {
+    const newer = (a.updatedAt || '') >= (b.updatedAt || '') ? a : b;
+    const older = newer === a ? b : a;
+    let out = newer;
+    if (older.mod) {
+      for (const [k, t] of Object.entries(older.mod)) {
+        const tn = newer.mod ? (newer.mod[k] || '') : (newer.updatedAt || '');
+        if ((t || '') > tn) {
+          if (out === newer) out = Object.assign({}, newer);
+          if (older[k] === undefined) delete out[k]; else out[k] = older[k];
+        }
+      }
+      if (out !== newer) {
+        const mod = Object.assign({}, newer.mod);
+        for (const [k, t] of Object.entries(older.mod)) if ((t || '') > (mod[k] || '')) mod[k] = t;
+        out.mod = mod;
+      }
+    }
+    // Favoriten verschiedener Personen gehen nie verloren, auch wenn beide gleichzeitig ändern
+    if (a.favs || b.favs) {
+      const favs = mergeFavs(a.favs, b.favs);
+      if (JSON.stringify(favs) !== JSON.stringify(out.favs)) out = Object.assign({}, out, { favs });
+    }
+    return out;
+  }
+
   function mergeDocs(local, remote) {
     const deleted = Object.assign({}, remote.deleted || {}, local.deleted || {});
     for (const id of Object.keys(remote.deleted || {})) {
@@ -279,7 +380,7 @@
     for (const r of remote.records || []) map.set(r.id, r);
     for (const r of local.records || []) {
       const other = map.get(r.id);
-      if (!other || (r.updatedAt || '') >= (other.updatedAt || '')) map.set(r.id, r);
+      map.set(r.id, other ? mergeRecord(r, other) : r);
     }
     const records = [];
     for (const r of map.values()) {
@@ -287,7 +388,12 @@
       if (del && del >= (r.updatedAt || '')) continue;
       records.push(r);
     }
-    return Object.assign({}, remote, local, { records, deleted });
+    const out = Object.assign({}, remote, local, { records, deleted });
+    const profiles = mergeProfiles(local.profiles, remote.profiles);
+    if (profiles) out.profiles = profiles;
+    const trash = mergeTrash(local.trash, remote.trash);
+    if (trash) out.trash = trash;
+    return out;
   }
 
   return {
@@ -295,6 +401,6 @@
     normalize, artistKey, albumKey, artistSortKey, levenshtein, similarity,
     buildSearchIndex, matchQuery, matchSong, tokenize,
     guessEdition, decadeOf, decadeLabel,
-    findDuplicates, duplicateIds, artistProfile, mergeDocs, coverProxy
+    findDuplicates, duplicateIds, artistProfile, mergeDocs, mergeRecord, mergeFavs, mergeProfiles, mergeTrash, pruneTrash, VINYL_COLORS, parseVinylColor, coverProxy
   };
 });

@@ -159,7 +159,7 @@
               <button type="button" data-status="Prüfen" aria-pressed="${r.status === 'Prüfen'}">Prüfen</button>
             </div>
           </div>
-          <label class="check-line"><input type="checkbox" id="fm-fav" ${r.favorite ? 'checked' : ''}> Liebling</label>
+          <label class="check-line"><input type="checkbox" id="fm-fav" ${(editing ? PR.isFav(r) : !!r.favorite) ? 'checked' : ''}> Liebling</label>
           ${editing ? '' : `<label class="check-line"><input type="checkbox" id="fm-wish" ${startWish ? 'checked' : ''}> Auf die Wunschliste (noch nicht im Regal)</label>`}
           <div id="fm-dup" class="notice" hidden></div>
         </div>
@@ -367,7 +367,9 @@
         album, artist, year,
         genre: f.genre.value.trim(), style: f.style.value.trim(),
         edition: f.edition.value, notes: f.notes.value.trim(), shelf: f.shelf.value.trim(),
-        status, favorite: f.fav.checked
+        status, favorite: f.fav.checked,
+        ...(pre && pre.pressing && !editing ? { pressing: pre.pressing } : {}),
+        ...(pre && pre.vinyl && !editing ? { vinyl: pre.vinyl } : {})
       };
       const asWish = editing ? !!editing.wish : !!($('#fm-wish', m) && $('#fm-wish', m).checked);
       if (!editing) data.wish = asWish;
