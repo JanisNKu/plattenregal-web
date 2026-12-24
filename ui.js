@@ -237,6 +237,12 @@
     if (api && api.readClipboard) return api.readClipboard();
     return navigator.clipboard.readText();
   };
+  /** In die Zwischenablage legen. Am Computer über das Hauptprogramm – der Seite selbst ist es dort nicht erlaubt. */
+  PR.copyText = async function (text) {
+    const api = window.plattenregal;
+    if (api && api.writeClipboard) return api.writeClipboard(text);
+    return navigator.clipboard.writeText(text);
+  };
   // Knopf mit data-paste="#feld" füllt das Feld; data-paste-then="#knopf" klickt danach weiter
   document.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-paste]');

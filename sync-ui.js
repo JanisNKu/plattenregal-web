@@ -144,10 +144,9 @@
       await PR.flushSave();
       try { const s = await api.syncNow(); status.className = 'sync-state ' + (s.lastError ? 'bad' : 'good'); status.textContent = s.lastError ? '⚠ ' + s.lastError : '✓ Abgeglichen ' + ago(s.lastSync); } catch (e) { status.textContent = '⚠ ' + e.message; }
     };
-    $('#sy-copy', box).onclick = async () => { try { await navigator.clipboard.writeText(st.link); PR.toast('Link kopiert – nur an eigene Geräte schicken.'); } catch { PR.toast('Kopieren ging nicht.', { error: true }); } };
+    $('#sy-copy', box).onclick = async () => { try { await PR.copyText(st.link); PR.toast('Link kopiert – nur an eigene Geräte schicken.'); } catch { PR.toast('Kopieren ging nicht.', { error: true }); } };
     $('#sy-code', box).onclick = async () => {
-      const code = await api.syncCode();
-      try { await navigator.clipboard.writeText(code); PR.toast('Verbindungscode kopiert. Er enthält den Schlüssel – nur auf eigenen Computern einfügen.', { duration: 7000 }); } catch {}
+      try { await PR.copyText(await api.syncCode()); PR.toast('Verbindungscode kopiert. Er enthält den Schlüssel – nur auf eigenen Computern einfügen.', { duration: 7000 }); } catch { PR.toast('Kopieren ging nicht.', { error: true }); }
     };
     $('#sy-rotate', box).onclick = async () => {
       const ok = await PR.confirm({ title: 'Neuen Schlüssel erzeugen?', text: 'Alle iPhones und Links, die bisher verbunden waren, sehen die Sammlung danach nicht mehr und müssen den neuen QR-Code scannen.', yes: 'Neuen Schlüssel erzeugen', danger: true });
