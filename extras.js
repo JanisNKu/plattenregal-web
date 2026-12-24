@@ -203,7 +203,8 @@
       <div class="modal-head"><h2>Strichcode scannen</h2><button class="close-x" data-close aria-label="Schließen">×</button></div>
       <div class="modal-body">
         <div class="scanner"><video id="sc-video" playsinline muted></video><div class="frame"></div><p class="scan-msg" id="sc-msg">Kamera wird gestartet …</p></div>
-        <p class="muted small" style="margin:0 0 8px">Die Hülle mit dem Strichcode (meist hinten unten) ruhig vor die Kamera halten. Klappt es nicht, die Zahl unter dem Strichcode eintippen:</p>
+        ${api.platform === 'web' ? '<label class="btn btn-soft lk-file sc-photo"><span data-icon="camera"></span>Lieber ein Foto machen<input type="file" accept="image/*" capture="environment" id="sc-photo" hidden></label>' : ''}
+        <p class="muted small" style="margin:0 0 8px">Der Strichcode ist meist hinten unten auf der Hülle. Etwa 20 cm Abstand halten, bis er scharf ist. Klappt es nicht, die Zahl darunter eintippen:</p>
         <div class="manual-code"><input id="sc-code" inputmode="numeric" placeholder="z. B. 0602537340355" autocomplete="off"><button class="btn btn-soft btn-sm" id="sc-go">Suchen</button></div>
         <p class="listen-status" id="sc-status" hidden></p>
       </div>
@@ -239,31 +240,41 @@
     $('#sc-manual', m).onclick = () => { PR.closeModal(); PR.openForm(null, { wish: !!asWish }); };
 
     const msg = (t) => { const el = $('#sc-msg', m); if (el) el.textContent = t; };
-    const loading = PR.loadZXing().then(() => true, () => false);
+    const loading = PR.loadScript((api.platform === 'web' ? '' : '../') + 'shared/barcode.js').then(() => true, () => false);
+    if ($('#sc-photo', m)) $('#sc-photo', m).onchange = async (e) => {
+      const file = e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      msg('Foto wird gelesen …');
+      const code = (await loading) ? await PR.barcodeFromPhoto(file).catch(() => null) : null;
+      if (!$('#sc-code', m)) return;
+      if (code) { found(code); return; }
+      msg('Auf dem Foto war kein Strichcode zu lesen.');
+    };
+    const found = (code) => {
+      const c = window.VinylLogic.barcodeForms(code)[0];
+      $('#sc-code', m).value = c;
+      msg('Erkannt: ' + c);
+      lookup(c);
+    };
     try {
       const ok = await api.cameraAccess();
       if (!ok) throw new Error('denied');
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      const stream = await PR.openCamera(true);
       if (!document.body.contains(m) || !$('#sc-video', m)) { stream.getTracks().forEach((t) => t.stop()); return; }
       scanStop = () => { stream.getTracks().forEach((t) => t.stop()); scanStop = null; };
       const ready = await loading;
       if (!scanStop || !$('#sc-video', m)) { stream.getTracks().forEach((t) => t.stop()); return; }
       if (!ready) { stopCamera(); msg('Der Strichcode-Leser konnte nicht geladen werden. Die Zahl lässt sich unten eintippen.'); return; }
-      const hints = new Map();
-      const F = window.ZXing.BarcodeFormat;
-      hints.set(window.ZXing.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E]);
-      hints.set(window.ZXing.DecodeHintType.TRY_HARDER, true);
-      const reader = new window.ZXing.BrowserMultiFormatReader(hints, 250);
-      scanStop = () => { try { reader.reset(); } catch {} stream.getTracks().forEach((t) => t.stop()); scanStop = null; };
       msg('Strichcode in den Rahmen halten …');
-      reader.decodeFromStream(stream, $('#sc-video', m), (result) => {
-        if (result && !busy) {
-          const code = result.getText();
-          $('#sc-code', m).value = code;
-          msg('Erkannt: ' + code);
-          lookup(code);
-        }
+      const look = PR.barcodeReader(), t0 = Date.now();
+      let hinted = false;
+      const stop = PR.watchCamera(stream, $('#sc-video', m), (video) => {
+        const code = busy ? null : look(video);
+        if (code) { found(code); return; }
+        if (!hinted && !busy && Date.now() - t0 > 9000) { hinted = true; msg('Noch nichts erkannt: etwas weiter weg halten und Licht anmachen.'); }
       });
+      scanStop = () => { stop(); scanStop = null; };
     } catch (e) {
       msg(/denied|NotAllowed|Permission/i.test(String(e && (e.name || e.message))) ? 'Kein Zugriff auf die Kamera – bitte in den Systemeinstellungen erlauben.' : 'Keine Kamera gefunden. Die Zahl lässt sich unten eintippen.');
     }

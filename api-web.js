@@ -136,8 +136,8 @@
           <div class="manual-code"><input id="lk-code" placeholder="Link oder Schlüssel" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn btn-soft btn-sm" id="lk-paste">Einfügen</button><button class="btn btn-soft btn-sm" id="lk-go">Öffnen</button></div>
         </div>`;
       document.body.appendChild(el);
-      let reader = null, stream = null;
-      const stop = () => { try { reader && reader.reset(); } catch {} if (stream) stream.getTracks().forEach((t) => t.stop()); };
+      let unwatch = null, stream = null;
+      const stop = () => { if (unwatch) unwatch(); if (stream) stream.getTracks().forEach((t) => t.stop()); };
       const accept = (text) => {
         const k = keyFromText(text);
         if (!k) { el.querySelector('#lk-code').value = ''; el.querySelector('#lk-code').placeholder = 'Das war kein Plattenregal-Code'; return; }
@@ -154,13 +154,18 @@
       el.querySelector('#lk-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') accept(e.target.value); });
       el.querySelector('#lk-scan').onclick = async () => {
         try {
-          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+          stream = await window.PR.openCamera();
           el.querySelector('.lock-scanner').hidden = false;
           await window.PR.loadZXing();
           const hints = new Map();
           hints.set(window.ZXing.DecodeHintType.POSSIBLE_FORMATS, [window.ZXing.BarcodeFormat.QR_CODE]);
-          reader = new window.ZXing.BrowserMultiFormatReader(hints, 250);
-          reader.decodeFromStream(stream, el.querySelector('#lk-video'), (result) => { if (result) accept(result.getText()); });
+          const reader = new window.ZXing.BrowserMultiFormatReader(hints);
+          unwatch = window.PR.watchCamera(stream, el.querySelector('#lk-video'), (video) => {
+            // Ohne QR-Code im Bild meldet der Leser einen Fehler – das ist der Normalfall
+            let hit = null;
+            try { hit = reader.decode(video); } catch { reader.reset(); }
+            if (hit) accept(hit.getText());
+          }, 200);
         } catch {
           stop();
           el.querySelector('.lock-scanner').hidden = true;

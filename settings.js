@@ -175,13 +175,13 @@
       </section>
       <section class="settings-section">
         <h3>Farben der Schallplatten</h3>
-        <p>Discogs, die große Datenbank für Plattensammler, kennt die Farben fast aller Pressungen. Mit einem kostenlosen Schlüssel erkennt Plattenregal farbige Platten von selbst.</p>
+        <p>Discogs, die große Datenbank für Plattensammler, kennt die Farben fast aller Pressungen. Mit einem kostenlosen Schlüssel erkennt Plattenregal farbige Platten von selbst und liest von Fotos ab, wie das Etikett in der Mitte aussieht.</p>
         <p class="update-state" id="dg-state" aria-live="polite"></p>
         <div class="manual-code"><input id="dg-token" type="password" placeholder="Discogs-Schlüssel (Token)" autocomplete="off" spellcheck="false"><button type="button" class="btn btn-soft btn-sm" data-paste="#dg-token" data-paste-then="#dg-save"><span data-icon="paste"></span>Einfügen</button><button class="btn btn-soft btn-sm" id="dg-save">Verbinden</button></div>
         <details class="sy-more" id="dg-help"><summary>So bekommt man den Schlüssel (kostenlos, kein Abo)</summary>
           <ol class="steps" style="margin-top:8px"><li><button class="link-btn" id="dg-link">Discogs-Entwicklerseite öffnen</button> und anmelden. Ohne Konto dort zuerst kostenlos registrieren.</li><li>Auf <b>„Generate new token“</b> klicken.</li><li>Die Zeichenfolge kopieren, hier auf <b>„Einfügen“</b> klicken – fertig.</li></ol>
         </details>
-        <p class="hint" style="margin-top:10px">Farbdaten von Discogs. Plattenregal gehört nicht zu Discogs.</p>
+        <p class="hint" style="margin-top:10px">Farben und Fotos von Discogs. Plattenregal gehört nicht zu Discogs.</p>
       </section>`;
     const dgState = $('#dg-state', box), dgInput = $('#dg-token', box);
     const showDg = () => {
@@ -205,7 +205,7 @@
         PR.setSetting('discogsToken', v);
         dgInput.value = '';
         showDg();
-        PR.toast(`Mit Discogs verbunden (${me.username}). Die Farben werden jetzt im Hintergrund gesucht.`, { duration: 7000 });
+        PR.toast(`Mit Discogs verbunden (${me.username}). Farben und Etiketten werden jetzt im Hintergrund gesucht.`, { duration: 7000 });
         PR.startVinylSearch();
       } catch (e) { dgState.textContent = '⚠ ' + e.message; }
     };

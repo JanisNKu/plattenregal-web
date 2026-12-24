@@ -27,6 +27,68 @@
     if (v.pattern === 'splatter' && !(v.more && v.more.length)) pat = ['18% 26%', '72% 22%', '64% 74%', '24% 70%', '84% 52%', '40% 86%', '14% 48%', '52% 12%'].map((p, i) => `radial-gradient(circle at ${p}, rgba(${i % 2 ? '20,20,20' : '255,255,255'},0.85) 0 ${1.4 + (i % 3)}%, transparent ${1.9 + (i % 3)}%)`).join(', ');
     return `--v1:${rgba(c1)};--v2:${rgba(c2)};${pat ? `--vpat:${pat};` : ''}`;
   };
+
+  /*
+   * Etikett in der Mitte der Platte: selbst gewählt (r.labelColor), sonst vom Foto bei Discogs (r.label, siehe covers.js).
+   * Ist beides unbekannt, nimmt es die auffälligste Farbe des Covers an.
+   */
+  const tones = new Map(); // Cover-Adresse → Farbe
+  const toneKey = (r) => (r && r.cover && r.cover.url) || '';
+  PR.labelHex = (r) => (r && r.labelColor ? colorOf(r.labelColor).hex : (r && r.label && r.label.hex) || tones.get(toneKey(r)) || '');
+  PR.labelVars = (r) => { const h = PR.labelHex(r); return h ? `--lab:${h};` : ''; };
+
+  /** Auffälligste Farbe aus Bildpunkten (RGBA): die häufigste bunte, sonst der mittlere Grauton. */
+  PR.mainTone = function (px) {
+    const hues = Array.from({ length: 12 }, () => [0, 0, 0, 0]), all = [0, 0, 0, 0];
+    for (let i = 0; i < px.length; i += 4) {
+      const r = px[i], g = px[i + 1], b = px[i + 2], max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+      const add = (t) => { t[0] += r; t[1] += g; t[2] += b; t[3]++; };
+      add(all);
+      if (max < 50 || d / (max || 1) < 0.35) continue; // fast schwarz oder grau
+      const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      add(hues[Math.round(h * 2) % 12]);
+    }
+    const best = hues.reduce((a, b) => (b[3] > a[3] ? b : a));
+    const t = best[3] >= all[3] * 0.12 ? best : all;
+    return '#' + [0, 1, 2].map((k) => Math.round(t[k] / (t[3] || 1)).toString(16).padStart(2, '0')).join('');
+  };
+
+  /** Farbe des Etiketts ermitteln (liest das Cover einmal). Liefert '' ohne Cover oder ohne Zugriff. */
+  PR.loadLabel = function (r) {
+    const known = PR.labelHex(r), key = toneKey(r);
+    if (known || !key) return Promise.resolve(known);
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const c = document.createElement('canvas');
+          c.width = c.height = 24;
+          const g = c.getContext('2d', { willReadFrequently: true });
+          g.drawImage(img, 0, 0, 24, 24);
+          tones.set(key, PR.mainTone(g.getImageData(0, 0, 24, 24).data));
+        } catch {}
+        resolve(PR.labelHex(r));
+      };
+      img.onerror = () => resolve('');
+      img.src = /^data:/.test(key) || api.platform !== 'web' ? PR.coverSrc(r) : 'https://wsrv.nl/?url=' + encodeURIComponent(key) + '&w=48&output=jpg';
+    });
+  };
+
+  /** Die Suche hat ein Etikett gefunden: gleich zeigen, falls die Platte gerade zu sehen ist. */
+  PR.onLabelFound = function (id) {
+    const h = PR.labelHex(PR.byId(id));
+    document.querySelectorAll(`.card[data-id="${CSS.escape(id)}"]`).forEach((el) => el.style.setProperty('--lab', h));
+    if (PR.currentDetail && PR.currentDetail() === id) document.querySelectorAll('#d-info .sleeve-disc, #d-info .vinyl-mini').forEach((el) => el.style.setProperty('--lab', h));
+  };
+
+  // Übersicht: erst beim Darüberfahren nachsehen, nicht für alle Platten auf einmal
+  document.addEventListener('pointerover', (e) => {
+    const card = e.pointerType === 'mouse' && e.target.closest ? e.target.closest('.card[data-id]') : null;
+    if (!card || card.style.getPropertyValue('--lab')) return;
+    PR.loadLabel(PR.byId(card.dataset.id)).then((h) => { if (h) card.style.setProperty('--lab', h); });
+  });
+
   PR.vinylLabel = function (v) {
     if (!v || !v.color) return 'Schwarz';
     const parts = [[v.color].concat(v.more || []).map((c) => colorOf(c).name).join('/')];
@@ -176,7 +238,7 @@
     const panel = $('#lk-panel', m);
     panel.innerHTML = `
       <div class="vinyl-edit">
-        <div class="vinyl-preview" style="--g:${PR.genreColor(r.genre)};${PR.vinylVars({ vinyl: v })}"><i></i></div>
+        <div class="vinyl-preview" style="--g:${PR.genreColor(r.genre)};${PR.vinylVars({ vinyl: v })}${PR.labelVars(r)}"><i></i></div>
         <div>
           <p class="vinyl-name" id="lk-name">${esc(PR.vinylLabel(v))}</p>
           <div class="vinyl-swatches" role="radiogroup" aria-label="Farbe">${L.VINYL_COLORS.map((c) => `<button role="radio" class="vinyl-sw" data-c="${c.id}" style="--c:${c.hex}" aria-checked="${v.color === c.id}" title="${esc(c.name)}" aria-label="${esc(c.name)}"></button>`).join('')}</div>
@@ -184,6 +246,12 @@
           <div class="seg" role="group" aria-label="Muster"><button data-p="" aria-pressed="${!v.pattern && !(v.more && v.more.length)}">Einfarbig</button><button data-p="marbled" aria-pressed="${v.pattern === 'marbled'}">Marmoriert</button><button data-p="splatter" aria-pressed="${v.pattern === 'splatter'}">Gesprenkelt</button></div>
           ${r.vinyl && r.vinyl.source === 'auto' ? '<p class="hint" style="margin-top:10px">Diese Farbe kam von der gewählten Ausgabe.</p>' : ''}
           ${r.vinyl && r.vinyl.source === 'vermutet' ? `<p class="hint" style="margin-top:10px">Vermutung: ${r.vinyl.share} % der Besitzer bei Discogs haben diese Farbe. Eure ist anders? Einfach oben die richtige wählen.</p>` : ''}
+          <p class="lab-title">Etikett in der Mitte</p>
+          <div class="vinyl-swatches" role="radiogroup" aria-label="Farbe des Etiketts">
+            <button role="radio" class="btn btn-soft btn-sm lab-auto" data-l="" aria-checked="${!r.labelColor}">Automatisch</button>
+            ${L.VINYL_COLORS.filter((c) => c.id !== 'clear' && c.id !== 'amber').map((c) => `<button role="radio" class="vinyl-sw lab-sw" data-l="${c.id}" style="--c:${c.hex}" aria-checked="${r.labelColor === c.id}" title="${esc(c.name)}" aria-label="Etikett ${esc(c.name)}"></button>`).join('')}
+          </div>
+          <p class="hint" id="lk-label-src">${r.labelColor ? 'Selbst gewählt.' : r.label && r.label.hex ? (r.label.exact ? 'Abgelesen vom Foto eurer Ausgabe bei Discogs.' : 'Abgelesen vom Foto einer verbreiteten Ausgabe bei Discogs. Eure ist anders? Einfach oben wählen.') : 'Kein Foto bekannt – die Farbe ist aus dem Cover geschätzt.'}</p>
         </div>
       </div>`;
     const save = (patch) => {
@@ -194,6 +262,8 @@
       PR.updateRecord(id, { vinyl: Object.assign(own, { source: 'manual' }) });
       renderColor(m, id);
     };
+    if (!PR.labelHex(r)) PR.loadLabel(r).then((h) => { const p = $('.vinyl-preview', panel); if (h && p) p.style.setProperty('--lab', h); });
+    panel.querySelectorAll('[data-l]').forEach((b) => (b.onclick = () => { PR.updateRecord(id, { labelColor: b.dataset.l || undefined }); renderColor(m, id); }));
     panel.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => save({ color: b.dataset.c, more: undefined })));
     $('#lk-trans', panel).onchange = (e) => save({ translucent: e.target.checked });
     panel.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => save({ pattern: b.dataset.p, more: undefined })));

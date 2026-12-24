@@ -147,6 +147,7 @@
       if (r.merged && r.doc) {
         state.doc = r.doc;
         refresh();
+        if (PR.nudgeSearch) PR.nudgeSearch();
         PR.toast('Änderungen vom anderen Gerät wurden übernommen.');
       }
     } catch (e) {
@@ -170,6 +171,7 @@
       if (doc && !pending) {
         state.doc = doc;
         refresh();
+        if (PR.nudgeSearch) PR.nudgeSearch();
         PR.toast('Die Sammlung wurde aktualisiert (Änderung von einem anderen Gerät).');
       }
     } catch { /* ignorieren */ }
@@ -210,6 +212,7 @@
     state.doc.records.push(r);
     if (state.doc.deleted) delete state.doc.deleted[r.id];
     afterChange(silent);
+    if (PR.nudgeSearch) PR.nudgeSearch();
     return r;
   };
 
@@ -588,7 +591,7 @@
     const color = PR.genreColor(r.genre);
     const meta = [r.year || 'Jahr ?', r.style || r.genre].filter(Boolean).join(' · ');
     const sel = state.selecting && state.selected.has(r.id);
-    return `<div class="card${sel ? ' selected' : ''}" role="listitem" tabindex="0" data-id="${esc(r.id)}" style="--g:${color};${PR.vinylVars ? PR.vinylVars(r) : ''}" title="${esc(r.artist)} – ${esc(r.album)}"${canDrag() ? ' draggable="true"' : ''}>
+    return `<div class="card${sel ? ' selected' : ''}" role="listitem" tabindex="0" data-id="${esc(r.id)}" style="--g:${color};${PR.vinylVars ? PR.vinylVars(r) : ''}${PR.labelVars ? PR.labelVars(r) : ''}" title="${esc(r.artist)} – ${esc(r.album)}"${canDrag() ? ' draggable="true"' : ''}>
       <div class="art">${artHtml(r)}<span class="card-marks">${badgesHtml(r)}${PR.isFav(r) ? `<span class="card-heart" aria-label="Liebling">${PR.icons.heartFill}</span>` : ''}</span>${selectBox(r)}</div>
       <div class="caption">
         <p class="card-title">${esc(r.album)}</p>
@@ -853,6 +856,9 @@
   }
 
   function refresh() {
+    // Reihe umbenannt oder aufgelöst: gemerkten Filter lösen, sonst bliebe die Übersicht leer
+    const fs = state.filters.shelf;
+    if (fs && state.doc && !PR.records().some((r) => r.shelf === fs)) state.filters.shelf = '';
     if (!state.doc) return;
     const base = searchMatches();
     const list = sortList(base.filter((r) => passes(r, state.filters)));
@@ -1264,7 +1270,7 @@
       $('#r-title', m).textContent = r.album;
       $('#r-artist', m).textContent = r.artist;
       $('#r-year', m).textContent = r.year || '';
-      $('#r-label', m).style.setProperty('--g', PR.genreColor(r.genre));
+      $('#r-label', m).style.setProperty('--g', (final && PR.labelHex(r)) || PR.genreColor(r.genre));
       $('#platter', m).style.cssText = final && PR.vinylVars ? PR.vinylVars(r) : '';
       const cs = final ? PR.coverSrc(r, 300) : '';
       $('#r-label', m).classList.toggle('with-cover', !!cs);

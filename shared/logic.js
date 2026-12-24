@@ -349,6 +349,41 @@
     return out;
   }
 
+  /* ---------------- Strichcode-Nummern ---------------- */
+  /** Stimmt die Prüfziffer? (EAN-8, UPC-A, EAN-13) */
+  function barcodeOk(code) {
+    if (!/^\d{8}$|^\d{12,13}$/.test(code)) return false;
+    let sum = 0;
+    for (let i = code.length - 2, w = 3; i >= 0; i--, w = 4 - w) sum += w * +code[i];
+    return (10 - (sum % 10)) % 10 === +code[code.length - 1];
+  }
+
+  /** Prüfziffer zu einer Zahl ohne Prüfziffer */
+  const checkDigit = (s) => { for (let d = 0; d < 10; d++) if (barcodeOk(s + d)) return String(d); return ''; };
+  /**
+   * Schreibweisen derselben Nummer: US-Codes haben 12 Ziffern, manche Datenbanken setzen eine 0 davor. Auf der Hülle
+   * stehen die erste und letzte Ziffer oft klein daneben – fehlen sie beim Eintippen, werden sie ergänzt.
+   */
+  function barcodeForms(text) {
+    let c = String(text || '').replace(/\D/g, '');
+    if (c.length === 10) c = '0' + c + checkDigit('0' + c);
+    else if (c.length === 11) c = barcodeOk('0' + c) ? '0' + c : c + checkDigit(c);
+    else if (c.length === 12 && !barcodeOk(c) && checkDigit(c) && /^[4-9]/.test(c)) c += checkDigit(c);
+    if (c.length === 13 && c[0] === '0') c = c.slice(1);
+    return c.length === 12 ? [c, '0' + c] : [c];
+  }
+
+  /**
+   * Etikett in der Mitte: record.label = { hex, exact, release, key } oder { none, key }, automatisch gefunden.
+   * Der Schlüssel ändert sich mit Album, Ausgabe und Plattenfarbe – dann wird neu gesucht.
+   */
+  function labelKey(r) {
+    const p = r.pressing || {}, color = r.vinyl && r.vinyl.color !== 'black' ? r.vinyl.color : '';
+    let h = 5381;
+    for (const c of [1, artistKey(r.artist), albumKey(r.album), /^dg/.test(p.release || '') ? p.release : p.barcode || '', color].join('|')) h = ((h * 33) ^ c.codePointAt(0)) >>> 0;
+    return h.toString(36);
+  }
+
   /**
    * Zwei Stände derselben Platte zusammenführen. Grundsätzlich gewinnt der jüngere Stand. Weiß der ältere aber
    * (über record.mod = { feld: Zeitpunkt }), dass er ein Feld später geändert hat, behält er dieses Feld –
@@ -445,6 +480,6 @@
     normalize, artistKey, albumKey, artistSortKey, levenshtein, similarity,
     buildSearchIndex, matchQuery, matchSong, tokenize,
     guessEdition, decadeOf, decadeLabel,
-    findDuplicates, duplicateIds, artistProfile, mergeDocs, mergeRecord, adoptRemote, mergeFavs, mergeProfiles, mergeTrash, pruneTrash, VINYL_COLORS, parseVinylColor, coverProxy
+    findDuplicates, duplicateIds, artistProfile, mergeDocs, mergeRecord, adoptRemote, mergeFavs, mergeProfiles, mergeTrash, pruneTrash, VINYL_COLORS, parseVinylColor, labelKey, barcodeOk, barcodeForms, coverProxy
   };
 });

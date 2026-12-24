@@ -84,42 +84,68 @@
 
   PR.stopCoverSearch = function () { stopRequested = true; };
 
-  /* ---------- Plattenfarben über Discogs (nur mit Schlüssel) ---------- */
+  /* ---------- Plattenfarben und Etiketten über Discogs (nur mit Schlüssel) ---------- */
   let vyRunning = false;
   const needsVinyl = (r) => !r.vinyl && (!r.dgAt || Date.now() - Date.parse(r.dgAt) > 180 * 864e5);
-  PR.vinylTodo = () => PR.state.doc.records.filter(needsVinyl).length;
+  // Selbst gewählte Etikettfarben bleiben; „nichts gefunden“ wird nach einem halben Jahr noch einmal versucht
+  const needsLabel = (r) => !r.labelColor && (!r.label || r.label.key !== L.labelKey(r) || (r.label.none && Date.now() - Date.parse(r.label.at) > 180 * 864e5));
+  const needsDiscogs = (r) => needsVinyl(r) || needsLabel(r);
+  PR.vinylTodo = () => PR.state.doc.records.filter(needsDiscogs).length;
   PR.startVinylSearch = async function () {
     const token = PR.getSetting('discogsToken');
     if (api.platform === 'web' || vyRunning || !token) return;
     const el = $('#vinyl-status');
     const say = (t) => { el.hidden = !t; el.innerHTML = t || ''; };
-    const queue = PR.state.doc.records.filter(needsVinyl).map((r) => r.id);
-    if (!queue.length) return;
+    // Immer die zuletzt hinzugefügte Platte zuerst – so ist eine neue auch dran, wenn die Suche gerade läuft
+    const tried = new Set();
+    const open = () => PR.state.doc.records.filter((r) => !tried.has(r.id) && needsDiscogs(r));
+    const next = () => open().sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''))[0];
+    if (!next()) return;
     vyRunning = true;
-    let done = 0, found = 0, failures = 0;
-    for (const id of queue) {
+    let done = 0, found = 0, labels = 0, failures = 0, r;
+    while ((r = next())) {
       if (PR.getSetting('discogsToken') !== token) break; // Schlüssel entfernt oder geändert
-      const r = PR.byId(id);
-      if (!r || !needsVinyl(r)) { done++; continue; }
-      say(`<span class="spinner"></span><span>Plattenfarben werden gesucht … ${done} von ${queue.length}</span>`);
+      const id = r.id;
+      tried.add(id);
+      say(`<span class="spinner"></span><span>Plattenfarben und Etiketten werden gesucht … noch ${open().length + 1}</span>`);
       try {
-        const g = await api.vinylGuess({ artist: r.artist, album: r.album, barcode: r.pressing && r.pressing.barcode }, token);
-        failures = 0;
-        const now = PR.byId(id);
+        const g = needsVinyl(r) ? await api.vinylGuess({ artist: r.artist, album: r.album, barcode: r.pressing && r.pressing.barcode }, token) : null;
+        let now = PR.byId(id);
         if (now && needsVinyl(now)) {
           const patch = { dgAt: new Date().toISOString() };
           if (g) { const { share, exact, ...v } = g; patch.vinyl = Object.assign(v, exact ? { source: 'auto' } : { source: 'vermutet', share }); found++; }
           PR.updateRecord(id, patch, true);
+          now = PR.byId(id);
         }
+        if (now && needsLabel(now)) {
+          const key = L.labelKey(now);
+          const lab = await api.findLabel({ artist: now.artist, album: now.album, pressing: now.pressing, vinyl: now.vinyl }, token);
+          now = PR.byId(id);
+          // Inzwischen geändert? Dann passt das Ergebnis nicht mehr und die Platte kommt später noch einmal dran
+          if (now && needsLabel(now) && L.labelKey(now) === key) {
+            PR.updateRecord(id, { label: lab.none ? { none: true, key, at: new Date().toISOString() } : { hex: lab.hex, exact: lab.exact, release: lab.release, key } }, true);
+            if (lab.hex) { labels++; if (PR.onLabelFound) PR.onLabelFound(id); }
+          }
+        }
+        failures = 0;
       } catch (e) {
         if (/Schlüssel/.test(e.message)) { say(`<span>${e.message}</span>`); break; }
-        if (++failures >= 3) { say('<span>Farbsuche pausiert – keine Verbindung zu Discogs.</span>'); vyRunning = false; setTimeout(() => PR.startVinylSearch(), 5 * 60 * 1000); return; }
+        if (++failures >= 3) { say('<span>Suche pausiert – keine Verbindung zu Discogs.</span>'); vyRunning = false; setTimeout(() => PR.startVinylSearch(), 5 * 60 * 1000); return; }
       }
       done++;
     }
     vyRunning = false;
     PR.refresh();
-    if (done >= queue.length) { say(`<span>✓ Plattenfarben geprüft${found ? `: ${found} farbige gefunden` : ''}.</span>`); setTimeout(() => say(''), 12000); }
+    const got = [found && PR.plural(found, 'farbige Platte', 'farbige Platten'), labels && PR.plural(labels, 'Etikett', 'Etiketten')].filter(Boolean);
+    if (!next()) { say(`<span>✓ Fertig geprüft${got.length ? ': ' + got.join(', ') + ' gefunden' : ''}.</span>`); setTimeout(() => { if (!vyRunning) say(''); }, 12000); }
+  };
+
+  /** Neue Platte (hier hinzugefügt oder vom iPhone gekommen): kurz darauf Cover, Farbe, Etikett und Titelliste suchen. */
+  let nudge = null;
+  PR.nudgeSearch = function () {
+    if (api.platform === 'web') return;
+    clearTimeout(nudge);
+    nudge = setTimeout(() => { PR.startCoverSearch(); PR.startVinylSearch(); PR.startTracklistLoad(); }, 4000);
   };
 
   /* ---------- Titellisten (für die Liedersuche) im Hintergrund laden ---------- */

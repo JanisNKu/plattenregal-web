@@ -1095,9 +1095,9 @@ html:not([data-env="web"]) .web-only { display: none !important; }
 
 /* ================= Wo steht die Platte? Kleines Regal-Abbild ================= */
 .shelf-box:has(.shelf-map) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: start; }
-/* Weißer Schrank, hochkant wie das echte Regal (Foto ca. 3 : 4) */
+/* Weißer Schrank, hochkant wie das echte Regal: mit jeder Reihe höher (4 Reihen: Foto ca. 3 : 5) */
 .shelf-map {
-  width: 112px; aspect-ratio: 3 / 4;
+  width: 112px; aspect-ratio: 3 / var(--high, 4);
   display: grid; grid-template-rows: repeat(var(--rows, 3), 1fr); gap: 5px;
   padding: 5px; border-radius: 3px;
   background: linear-gradient(180deg, #f3ede3, #e2d9cb);
@@ -1432,7 +1432,7 @@ html[data-desk] .mode-btn[aria-pressed="true"] { background: transparent; }
   html[data-desk] .card .art { z-index: 1; }
   html[data-desk] .card::before {
     content: ''; position: absolute; z-index: 0; left: 3%; top: 3%; width: 94%; aspect-ratio: 1; border-radius: 50%; pointer-events: none;
-    background: radial-gradient(circle, #111 0 2.5%, var(--g) 3% 30%, #0b0b0b 31% 32.5%, transparent 33%), conic-gradient(from 40deg, transparent 0 10%, rgba(255, 255, 255, 0.08) 14%, transparent 20% 58%, rgba(255, 255, 255, 0.05) 62%, transparent 68%), repeating-radial-gradient(circle, #121212 0 1.3px, #1e1e1e 1.3px 2.6px);
+    background: radial-gradient(circle, #111 0 2.5%, var(--lab, var(--g)) 3% 30%, #0b0b0b 31% 32.5%, transparent 33%), conic-gradient(from 40deg, transparent 0 10%, rgba(255, 255, 255, 0.08) 14%, transparent 20% 58%, rgba(255, 255, 255, 0.05) 62%, transparent 68%), repeating-radial-gradient(circle, #121212 0 1.3px, #1e1e1e 1.3px 2.6px);
     box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45);
     transition: transform .5s var(--ease-out);
   }
@@ -1451,7 +1451,7 @@ html[data-desk] .mode-btn[aria-pressed="true"] { background: transparent; }
   html[data-desk] .drawer.entering .sleeve-disc { animation: discOut .9s var(--ease-out) .25s both; }
   html[data-desk] .sleeve-disc i {
     position: absolute; inset: 0; border-radius: 50%;
-    background: radial-gradient(circle, #111 0 2.5%, var(--g) 3% 30%, #0b0b0b 31% 32.5%, transparent 33%), repeating-radial-gradient(circle, #121212 0 1.3px, #1f1f1f 1.3px 2.6px);
+    background: radial-gradient(circle, #111 0 2.5%, var(--lab, var(--g)) 3% 30%, #0b0b0b 31% 32.5%, transparent 33%), repeating-radial-gradient(circle, #121212 0 1.3px, #1f1f1f 1.3px 2.6px);
     box-shadow: 0 12px 26px rgba(0, 0, 0, 0.5);
   }
   /* Aufdruck auf dem Etikett – daran sieht man das Drehen */
@@ -1490,7 +1490,7 @@ html[data-desk] .icon-round.pop::after { content: ''; position: absolute; left: 
  * --v1/--v2: Rillenfarben, --vpat: Muster (marmoriert/gesprenkelt). Ohne Angabe klassisch schwarz. */
 .platter { background: radial-gradient(circle, transparent 0 63%, rgba(255, 255, 255, 0.05) 63.5% 64%, transparent 64.5%), var(--vpat, linear-gradient(transparent, transparent)), repeating-radial-gradient(circle, var(--v1, #111) 0 1.2px, var(--v2, #1c1c1c) 1.2px 2.6px); }
 html[data-desk] .card::before, html[data-desk] .sleeve-disc i, .vinyl-preview i {
-  background: radial-gradient(circle, #111 0 2.5%, var(--g) 3% 30%, #0b0b0b 31% 32.5%, transparent 33%), var(--vpat, linear-gradient(transparent, transparent)), repeating-radial-gradient(circle, var(--v1, #121212) 0 1.3px, var(--v2, #1f1f1f) 1.3px 2.6px);
+  background: radial-gradient(circle, #111 0 2.5%, var(--lab, var(--g)) 3% 30%, #0b0b0b 31% 32.5%, transparent 33%), var(--vpat, linear-gradient(transparent, transparent)), repeating-radial-gradient(circle, var(--v1, #121212) 0 1.3px, var(--v2, #1f1f1f) 1.3px 2.6px);
 }
 html[data-desk] .card::before { background-clip: padding-box; }
 .vinyl-preview { position: relative; display: block; flex: none; width: 150px; aspect-ratio: 1; border-radius: 50%; }
@@ -1509,9 +1509,13 @@ html[data-desk] .card::before { background-clip: padding-box; }
 .vinyl-sw { width: 38px; height: 38px; border-radius: 50%; border: 3px solid transparent; background: radial-gradient(circle, rgba(0, 0, 0, 0.35) 0 14%, transparent 16%), var(--c); box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.3); transition: transform .18s var(--ease-spring); }
 .vinyl-sw:hover { transform: scale(1.08); }
 .vinyl-sw[aria-checked="true"] { border-color: var(--cream); transform: scale(1.12); }
+.lab-title { margin: 8px 0 0; font-weight: 600; }
+.lab-sw { width: 32px; height: 32px; background: var(--c); }
+.lab-auto[aria-checked="true"] { outline: 3px solid var(--cream); outline-offset: 1px; }
 .look-tabs { margin-top: 4px; height: auto; flex-wrap: wrap; }
 .look-tabs button { min-height: 38px; }
 .lk-file { cursor: pointer; }
+.sc-photo { display: flex; justify-content: center; margin-bottom: 12px; }
 .ed-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px; }
 .ed-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px; border-radius: 12px; border: 2px solid transparent; background: rgb(var(--ink) / 0.04); color: var(--cream); text-align: left; transition: border-color .15s, background .15s; }
 .ed-item:hover { border-color: rgb(var(--ink) / 0.3); }

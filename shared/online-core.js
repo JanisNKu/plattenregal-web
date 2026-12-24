@@ -443,13 +443,20 @@
     };
   }
 
+  let dgSearch = {};
   /** Vinyl-Pressungen eines Albums bei Discogs, die verbreitetsten zuerst. code = Strichcode einer bestimmten Pressung. */
   async function discogsEditions(rec, token, code) {
     if (!token) return [];
     const q = code
       ? 'barcode=' + encodeURIComponent(code)
       : 'artist=' + encodeURIComponent(rec.artist.replace(/[’‘]/g, "'")) + '&release_title=' + encodeURIComponent(rec.album.replace(/[’‘]/g, "'").replace(/\s*[([].*$/, '') || rec.album);
-    const data = await discogsGet('/database/search?type=release&format=Vinyl&per_page=100&' + q, token);
+    // Farbe und Etikett derselben Platte fragen kurz hintereinander dasselbe
+    if (dgSearch.q !== q || Date.now() - dgSearch.at > 10 * 60e3) {
+      const hit = { q, at: Date.now(), data: discogsGet('/database/search?type=release&format=Vinyl&per_page=100&' + q, token) };
+      dgSearch = hit;
+      hit.data.catch(() => { if (dgSearch === hit) dgSearch = {}; });
+    }
+    const data = await dgSearch.data;
     const want = logic.albumKey(rec && rec.album);
     return (data.results || []).filter((r) => (r.formats || []).some((f) => f.name === 'Vinyl')).filter((r) => {
       if (code) return true;
@@ -488,6 +495,29 @@
     return guessVinyl(await discogsEditions(rec, token));
   }
 
+  /*
+   * Etikett in der Mitte der Platte: Welche Discogs-Ausgabe zeigt es am ehesten? Die gewählte Pressung oder der
+   * Strichcode gelten genau. Sonst die verbreitetste, europäische zuerst (die stehen hier meist im Regal).
+   */
+  const EUROPE = /europe|germany|\buk\b|netherlands|austria|switzerland|france|italy|spain|scandinavia|worldwide/i;
+  async function labelReleases(rec, token) {
+    const own = /^dg(\d+)$/.exec((rec.pressing && rec.pressing.release) || '');
+    if (own) return { exact: true, ids: [own[1]] };
+    const num = (e) => e.id.slice(2);
+    const code = rec.pressing && rec.pressing.barcode;
+    if (code) { const hit = await discogsEditions(rec, token, code); if (hit.length) return { exact: true, ids: hit.slice(0, 3).map(num) }; }
+    const color = rec.vinyl && rec.vinyl.color !== 'black' ? rec.vinyl.color : '';
+    const score = (e) => (e.have + 1) * (EUROPE.test(e.country) ? 4 : 1) * (color && e.color && e.color.color === color ? 20 : 1);
+    const list = (await discogsEditions(rec, token)).filter((e) => !e.unofficial).sort((a, b) => score(b) - score(a));
+    return { exact: false, ids: list.slice(0, 3).map(num) };
+  }
+
+  /** Fotos einer Discogs-Ausgabe ohne das Titelbild (das ist die Hülle): [{ url, thumb }]. */
+  async function discogsPhotos(id, token) {
+    const rel = await discogsGet('/releases/' + encodeURIComponent(id), token);
+    return (rel.images || []).filter((x, i) => i > 0 && x.uri && x.uri150 && x.width && Math.max(x.width, x.height) / Math.min(x.width, x.height) < 1.45).slice(0, 16).map((x) => ({ url: x.uri, thumb: x.uri150 }));
+  }
+
   /** Alle Ausgaben eines Albums mit eigenem Cover, Vinyl zuerst (z. B. Deluxe, farbiges Vinyl, Neuauflagen). */
   async function albumEditions(rec) {
     let gid = rec.mbid;
@@ -502,9 +532,10 @@
   /** Strichcode nachschlagen; mit Discogs-Schlüssel kommt die genaue Pressung samt Farbe dazu. */
   async function barcodeLookup(code, discogsToken) {
     const hit = await barcodeAlbum(code);
-    code = String(code || '').replace(/\D/g, '');
+    const forms = logic.barcodeForms(code);
+    code = forms[0];
     let dg = null;
-    if (discogsToken) try { dg = (await discogsEditions(null, discogsToken, code))[0] || null; } catch {}
+    if (discogsToken) try { for (const f of forms) if (!dg) dg = (await discogsEditions(null, discogsToken, f))[0] || null; } catch {}
     if (!hit && !dg) return null;
     const out = hit || (() => { const [artist, ...rest] = dg.title.split(' - '); return { artist: artist.replace(/\s*\(\d+\)$|\*$/g, ''), album: rest.join(' - '), year: dg.year, edition: null, cover: dg.url ? { url: dg.url, source: 'discogs', chosen: true } : null, source: 'discogs' }; })();
     out.pressing = Object.assign({}, out.pressing, dg ? { year: dg.year, country: dg.country, formats: dg.formats, note: dg.note } : {}, { barcode: code });
@@ -513,10 +544,10 @@
   }
 
   async function barcodeAlbum(code) {
-    code = String(code || '').replace(/\D/g, '');
-    if (code.length < 8 || code.length > 14) throw new Error('Das sieht nicht wie ein Strichcode aus (8 bis 14 Ziffern).');
+    const forms = logic.barcodeForms(code);
+    if (forms[0].length < 8 || forms[0].length > 14) throw new Error('Das sieht nicht wie ein Strichcode aus (8 bis 14 Ziffern).');
     try {
-      const data = await mbGet(`https://musicbrainz.org/ws/2/release/?query=barcode:${code}&fmt=json&limit=5`);
+      const data = await mbGet(`https://musicbrainz.org/ws/2/release/?query=${encodeURIComponent('barcode:(' + forms.join(' OR ') + ')')}&fmt=json&limit=10`);
       const rels = data.releases || [];
       const rel = rels.find((r) => (r.media || []).some((m) => /vinyl/i.test(m.format || ''))) || rels[0];
       if (rel) {
@@ -541,7 +572,7 @@
         return Object.assign({ artist: creditName(rel), album: rel.title, year, edition, cover, formats, pressing, source: 'musicbrainz' }, ed.color ? { vinyl: Object.assign({}, ed.color, { source: 'auto' }) } : {});
       }
     } catch { /* weiter mit Apple */ }
-    const data = await appleGet(`https://itunes.apple.com/lookup?upc=${code}&entity=album&country=${COUNTRY}`, false);
+    const data = await appleGet(`https://itunes.apple.com/lookup?upc=${forms[0]}&entity=album&country=${COUNTRY}`, false);
     const c = (data.results || []).find((r) => r.wrapperType === 'collection');
     if (!c) return null;
     const m = mapCollection(c);
@@ -814,6 +845,6 @@
   return {
     MATCH_VERSION, FACTS_VERSION, FAME_VERSION,
     suggestAlbums, findAppleAlbum, appleTracks, appleSearch, musicbrainzInfo, findCover, artistAlbums, barcodeLookup,
-    findGroup: mbFindGroup, albumFacts, albumFame, albumEditions, discogsCheck, discogsEditions, vinylGuess, guessVinyl, parseWikiSuccess
+    findGroup: mbFindGroup, albumFacts, albumFame, albumEditions, discogsCheck, discogsEditions, vinylGuess, guessVinyl, labelReleases, discogsPhotos, parseWikiSuccess
   };
 });

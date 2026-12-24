@@ -10,6 +10,7 @@
   const backdrop = $('#drawer-backdrop');
   const audio = $('#audio');
   let currentId = null;
+  PR.currentDetail = () => currentId;
   let loadToken = 0;
   let tracks = [];
   let playingIdx = -1;
@@ -156,7 +157,7 @@
       const mark = here ? `<span class="sm-mark" style="left:${(spot.frac * 100).toFixed(1)}%"></span>` : '';
       return `<div class="sm-fach${here ? ' here' : ''}"><span class="sm-spines"></span>${mark}</div>`;
     }).join('');
-    return `<div class="shelf-map" aria-hidden="true" style="--rows:${spot.rows.length}">${rows}</div>`;
+    return `<div class="shelf-map" aria-hidden="true" style="--rows:${spot.rows.length};--high:${Math.min(8, spot.rows.length + 1)}">${rows}</div>`;
   };
 
   function renderInfo() {
@@ -201,7 +202,7 @@
           </div>
         </div>
         <div class="sleeve-main">
-          <div class="sleeve-wrap"><span class="sleeve-disc" aria-hidden="true" style="${PR.vinylVars(r)}"><i></i></span><div class="art sleeve-art">${PR.artHtml(r)}</div></div>
+          <div class="sleeve-wrap"><span class="sleeve-disc" aria-hidden="true" style="${PR.vinylVars(r)}${PR.labelVars(r)}"><i></i></span><div class="art sleeve-art">${PR.artHtml(r)}</div></div>
           <div class="sleeve-text">
             <h2>${esc(r.album)}</h2>
             <p class="artist"><button class="artist-link" id="d-artist" title="Alle Platten von ${esc(r.artist)}">${esc(r.artist)}</button></p>
@@ -238,7 +239,7 @@
       <div class="section">
         <h3>${r.wish ? 'Gewünschte Ausgabe' : 'Eure Ausgabe'}</h3>
         <div class="pressing-box">
-          <span class="vinyl-preview vinyl-mini" style="--g:${color};${PR.vinylVars(r)}" aria-hidden="true"><i></i></span>
+          <span class="vinyl-preview vinyl-mini" style="--g:${color};${PR.vinylVars(r)}${PR.labelVars(r)}" aria-hidden="true"><i></i></span>
           <div class="pressing-text">
             <p><strong>Platte: ${esc(PR.vinylLabel(r.vinyl))}</strong>${r.vinyl && r.vinyl.source === 'vermutet' ? ' <span class="muted">(vermutlich)</span>' : ''}</p>
             <p class="muted">${r.pressing ? esc([r.pressing.year, r.pressing.country, r.pressing.formats, r.pressing.note].filter(Boolean).join(' · ')) : r.notes ? esc(r.notes) : r.cover && r.cover.source === 'photo' ? 'Cover: eigenes Foto' : 'Standard-Cover'}</p>
@@ -271,6 +272,7 @@
         </dl>
       </div>`;
     PR.fillIcons($('#d-info'));
+    if (!PR.labelHex(r)) PR.loadLabel(r).then((h) => { if (h && currentId === r.id) document.querySelectorAll('#d-info .sleeve-disc, #d-info .vinyl-mini').forEach((el) => el.style.setProperty('--lab', h)); });
     $('#d-close').onclick = () => PR.closeDetail();
     $('#d-look').onclick = () => PR.openLook(r.id, 'cover');
     $('#d-color').onclick = () => PR.openLook(r.id, 'color');
