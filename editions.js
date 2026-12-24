@@ -19,13 +19,17 @@
     const c1 = shade(base, -0.28), c2 = base;
     const rgba = (c) => `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
     let pat = '';
-    if (v.pattern === 'marbled') pat = 'conic-gradient(from 20deg, rgba(255,255,255,0.32), transparent 12%, rgba(0,0,0,0.28) 26%, transparent 38%, rgba(255,255,255,0.22) 52%, transparent 64%, rgba(0,0,0,0.22) 78%, transparent 90%, rgba(255,255,255,0.3))';
-    if (v.pattern === 'splatter') pat = ['18% 26%', '72% 22%', '64% 74%', '24% 70%', '84% 52%', '40% 86%', '14% 48%', '52% 12%'].map((p, i) => `radial-gradient(circle at ${p}, rgba(${i % 2 ? '20,20,20' : '255,255,255'},0.85) 0 ${1.4 + (i % 3)}%, transparent ${1.9 + (i % 3)}%)`).join(', ');
+    // Mehrfarbig: weiche Flecken in den übrigen Farben
+    if (v.more && v.more.length) {
+      const spots = ['22% 24%', '76% 30%', '66% 78%', '26% 74%', '88% 58%', '48% 10%'];
+      pat = spots.map((p, i) => { const c = hexToRgb(colorOf(v.more[i % v.more.length]).hex); return `radial-gradient(circle at ${p}, rgba(${c[0]},${c[1]},${c[2]},${a}) 0 ${11 + (i % 3) * 3}%, transparent ${22 + (i % 3) * 3}%)`; }).join(', ');
+    } else if (v.pattern === 'marbled') pat = 'conic-gradient(from 20deg, rgba(255,255,255,0.32), transparent 12%, rgba(0,0,0,0.28) 26%, transparent 38%, rgba(255,255,255,0.22) 52%, transparent 64%, rgba(0,0,0,0.22) 78%, transparent 90%, rgba(255,255,255,0.3))';
+    if (v.pattern === 'splatter' && !(v.more && v.more.length)) pat = ['18% 26%', '72% 22%', '64% 74%', '24% 70%', '84% 52%', '40% 86%', '14% 48%', '52% 12%'].map((p, i) => `radial-gradient(circle at ${p}, rgba(${i % 2 ? '20,20,20' : '255,255,255'},0.85) 0 ${1.4 + (i % 3)}%, transparent ${1.9 + (i % 3)}%)`).join(', ');
     return `--v1:${rgba(c1)};--v2:${rgba(c2)};${pat ? `--vpat:${pat};` : ''}`;
   };
   PR.vinylLabel = function (v) {
     if (!v || !v.color) return 'Schwarz';
-    const parts = [colorOf(v.color).name];
+    const parts = [[v.color].concat(v.more || []).map((c) => colorOf(c).name).join('/')];
     if (v.translucent && v.color !== 'clear') parts.push('durchsichtig');
     if (v.pattern === 'marbled') parts.push('marmoriert');
     if (v.pattern === 'splatter') parts.push('gesprenkelt');
@@ -111,27 +115,30 @@
     const box = $('#lk-editions', panel);
     let data = editionsCache.get(id);
     if (!data) {
-      data = { eds: null, apple: null, error: null };
+      data = { eds: null, apple: null, dg: null, error: null };
       editionsCache.set(id, data);
       // Neu zeichnen, solange das Fenster mit dem Reiter „Cover“ noch offen ist
       const again = () => { if (document.body.contains(m) && m.querySelector('[data-lt="cover"][aria-pressed="true"]')) renderCover(m, id); };
       api.findAppleAlbum(query(r)).then((a) => { data.apple = ((a && a.alternatives) || []).filter((x) => x.artwork); }, () => { data.apple = []; }).then(again);
+      const token = PR.getSetting('discogsToken');
+      (token ? api.discogsEditions(query(r), token) : Promise.resolve([])).then((l) => { data.dg = l.filter((e) => !e.unofficial).slice(0, 40); }, () => { data.dg = []; }).then(again);
       api.albumEditions(query(r)).then((e) => { data.eds = e; }, (err) => { data.eds = { group: null, editions: [] }; data.error = err.message; }).then(again);
     }
     if (!document.body.contains(box)) return;
-    if (!data.eds && !data.apple) return; // beides noch unterwegs – Hinweis „wird gesucht“ steht schon da
-    const pending = !data.eds ? '<p class="listen-status"><span class="spinner"></span>Weitere Ausgaben werden in der Musikdatenbank gesucht …</p>' : '';
-    data = { eds: data.eds || { group: null, editions: [] }, apple: data.apple || [], error: data.error, pending };
+    if (!data.eds && !data.apple && !(data.dg && data.dg.length)) return; // beides noch unterwegs – Hinweis „wird gesucht“ steht schon da
+    const pending = !data.eds || !data.dg ? '<p class="listen-status"><span class="spinner"></span>Weitere Ausgaben werden in der Musikdatenbank gesucht …</p>' : '';
+    data = { eds: { group: data.eds && data.eds.group, editions: (data.dg || []).concat((data.eds && data.eds.editions) || []) }, apple: data.apple || [], error: data.error, pending };
     const cur = PR.byId(id) || r;
     const curUrl = cur.cover && cur.cover.url;
     const cards = [];
     for (const e of data.eds.editions) {
       cards.push(`<button class="ed-item${curUrl === e.url ? ' on' : ''}" data-ed="${esc(e.id)}">
-        <span class="ed-art"><img src="${esc(PR.coverThumb(e.thumb))}" data-orig="${esc(PR.imgUrl(e.thumb))}" alt="" loading="lazy"></span>
+        <span class="ed-art">${e.thumb ? `<img src="${esc(PR.coverThumb(e.thumb))}" data-orig="${esc(PR.imgUrl(e.thumb))}" alt="" loading="lazy">` : ''}</span>
         <strong>${esc([e.year, e.country].filter(Boolean).join(' · ') || 'Ausgabe')}</strong>
         <small>${esc(e.formats || '')}</small>
         ${e.color ? `<small class="ed-color"><span class="vinyl-dot" style="${PR.vinylVars({ vinyl: e.color })}"></span>${esc(PR.vinylLabel(e.color))}</small>` : ''}
         ${e.note ? `<small class="muted">${esc(e.note)}</small>` : ''}
+        ${e.source === 'discogs' ? `<small class="muted">${e.have.toLocaleString('de-DE')} Besitzer bei Discogs</small>` : ''}
       </button>`);
     }
     for (const [i, a] of data.apple.entries()) {
@@ -144,9 +151,12 @@
     box.querySelectorAll('img').forEach((img) => img.addEventListener('error', () => { if (img.dataset.orig && img.src !== img.dataset.orig) img.src = img.dataset.orig; }, { once: true }));
     box.querySelectorAll('[data-ed]').forEach((b) => (b.onclick = () => {
       const e = data.eds.editions.find((x) => x.id === b.dataset.ed);
-      const patch = { cover: { url: e.url, source: 'caa', mbid: data.eds.group, release: e.id, chosen: true }, pressing: { release: e.id, year: e.year, country: e.country, formats: e.formats, note: e.note } };
+      const dg = e.source === 'discogs';
+      const patch = { pressing: { release: e.id, year: e.year, country: e.country, formats: e.formats, note: e.note, barcode: e.barcode || undefined } };
+      if (e.url) patch.cover = dg ? { url: e.url, source: 'discogs', mbid: (PR.byId(id).cover || {}).mbid, chosen: true } : { url: e.url, source: 'caa', mbid: data.eds.group, release: e.id, chosen: true };
       const now = PR.byId(id);
-      if (e.color && !(now.vinyl && now.vinyl.source === 'manual')) patch.vinyl = Object.assign({}, e.color, { source: 'auto' });
+      // Discogs nennt die Farbe bei jeder farbigen Pressung – steht nichts da, ist die Platte schwarz
+      if ((e.color || dg) && !(now.vinyl && now.vinyl.source === 'manual')) patch.vinyl = Object.assign({}, e.color || { color: 'black', translucent: false, pattern: '' }, { source: 'auto' });
       PR.updateRecord(id, patch);
       PR.toast(e.color ? `Cover übernommen – die Platte ist ${PR.vinylLabel(e.color).toLowerCase()}.` : 'Cover übernommen.');
       renderCover(m, id);
@@ -171,18 +181,21 @@
           <p class="vinyl-name" id="lk-name">${esc(PR.vinylLabel(v))}</p>
           <div class="vinyl-swatches" role="radiogroup" aria-label="Farbe">${L.VINYL_COLORS.map((c) => `<button role="radio" class="vinyl-sw" data-c="${c.id}" style="--c:${c.hex}" aria-checked="${v.color === c.id}" title="${esc(c.name)}" aria-label="${esc(c.name)}"></button>`).join('')}</div>
           <label class="check-line"><input type="checkbox" id="lk-trans" ${v.translucent ? 'checked' : ''}> Durchsichtig</label>
-          <div class="seg" role="group" aria-label="Muster"><button data-p="" aria-pressed="${!v.pattern}">Einfarbig</button><button data-p="marbled" aria-pressed="${v.pattern === 'marbled'}">Marmoriert</button><button data-p="splatter" aria-pressed="${v.pattern === 'splatter'}">Gesprenkelt</button></div>
+          <div class="seg" role="group" aria-label="Muster"><button data-p="" aria-pressed="${!v.pattern && !(v.more && v.more.length)}">Einfarbig</button><button data-p="marbled" aria-pressed="${v.pattern === 'marbled'}">Marmoriert</button><button data-p="splatter" aria-pressed="${v.pattern === 'splatter'}">Gesprenkelt</button></div>
           ${r.vinyl && r.vinyl.source === 'auto' ? '<p class="hint" style="margin-top:10px">Diese Farbe kam von der gewählten Ausgabe.</p>' : ''}
+          ${r.vinyl && r.vinyl.source === 'vermutet' ? `<p class="hint" style="margin-top:10px">Vermutung: ${r.vinyl.share} % der Besitzer bei Discogs haben diese Farbe. Eure ist anders? Einfach oben die richtige wählen.</p>` : ''}
         </div>
       </div>`;
     const save = (patch) => {
       Object.assign(v, patch);
       if (v.color === 'clear') v.translucent = true;
-      PR.updateRecord(id, { vinyl: v.color === 'black' && !v.pattern && !v.translucent ? undefined : Object.assign({}, v, { source: 'manual' }) });
+      // Auch „Schwarz“ merken: selbst gewählt gilt immer, die automatische Suche ändert daran nichts
+      const { share, ...own } = v;
+      PR.updateRecord(id, { vinyl: Object.assign(own, { source: 'manual' }) });
       renderColor(m, id);
     };
-    panel.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => save({ color: b.dataset.c })));
+    panel.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => save({ color: b.dataset.c, more: undefined })));
     $('#lk-trans', panel).onchange = (e) => save({ translucent: e.target.checked });
-    panel.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => save({ pattern: b.dataset.p })));
+    panel.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => save({ pattern: b.dataset.p, more: undefined })));
   }
 })();

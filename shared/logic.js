@@ -187,7 +187,7 @@
 
   function guessEdition(album, notes, artist) {
     const a = normalize(album);
-    const n = normalize(notes);
+    const n = normalize(notes).replace(/\bteil der box\b/g, ' ').trim(); // einzelne Platte aus einer Box, keine Box
     const both = (n + ' ' + a).trim();
     const who = normalize(artist);
     if (/\b(diverse|various|verschiedene|va)\b/.test(who) || /\b(sampler|compilation)\b/.test(both)) return 'Sampler';
@@ -312,6 +312,7 @@
     { id: 'clear', name: 'Durchsichtig', hex: '#d8d3c6', words: ['clear', 'crystal', 'klar', 'glasklar'] },
     { id: 'red', name: 'Rot', hex: '#c62f2f', words: ['red', 'rot', 'rouge', 'crimson', 'blood', 'ruby', 'scarlet'] },
     { id: 'orange', name: 'Orange', hex: '#e8792a', words: ['orange', 'tangerine'] },
+    { id: 'amber', name: 'Bernstein', hex: '#d98324', words: ['amber', 'bernstein', 'honey', 'whiskey'] },
     { id: 'yellow', name: 'Gelb', hex: '#f0c419', words: ['yellow', 'gelb', 'canary'] },
     { id: 'gold', name: 'Gold', hex: '#cfa13a', words: ['gold', 'golden'] },
     { id: 'green', name: 'Grün', hex: '#2e9e5b', words: ['green', 'grün', 'gruen', 'emerald', 'mint'] },
@@ -323,21 +324,29 @@
     { id: 'brown', name: 'Braun', hex: '#7b4a26', words: ['brown', 'braun', 'coffee'] },
     { id: 'cream', name: 'Creme', hex: '#eadcbc', words: ['cream', 'bone', 'beige'] }
   ];
-  /** Farbe aus einem Text wie „Red Translucent Vinyl“ oder „rot-weiß marmoriert“ – oder null. */
+  /**
+   * Farbe aus einem Text wie „Red Translucent Vinyl“, „rot-weiß marmoriert“ oder „Green Purple & Red Vinyl“ – oder null.
+   * color = Hauptfarbe, more = weitere Farben bei mehrfarbigen Platten.
+   */
   function parseVinylColor(text) {
     const t = normalize(text);
     if (!t) return null;
     const words = t.split(' ');
     const translucent = /\b(translucent|transparent|durchsichtig|see through|seethrough|clear|crystal)\b/.test(t);
     const pattern = /\b(marbled?|marmoriert|swirl|swirled|galaxy|smoke|smoky)\b/.test(t) ? 'marbled' : /\b(splatter|splattered|gesprenkelt|spritzer)\b/.test(t) ? 'splatter' : '';
-    let found = null;
+    const all = [];
     for (const w of words) {
       const c = VINYL_COLORS.find((x) => x.words.includes(w));
-      if (c && !(c.id === 'clear' && found)) { if (!found || found.id === 'clear') found = c; if (found.id !== 'clear') break; }
+      if (c && !all.includes(c)) all.push(c);
     }
-    if (!found && translucent) found = VINYL_COLORS.find((x) => x.id === 'clear');
-    if (!found || (found.id === 'black' && !pattern)) return null; // schwarz ist der Normalfall
-    return { color: found.id, translucent: translucent || found.id === 'clear', pattern };
+    // „clear“ heißt neben einer Farbe „durchsichtig“, schwarz neben Farben ist nur ein Beiton
+    let colors = all.filter((c) => c.id !== 'clear');
+    if (colors.length > 1 && colors[0].id === 'black') colors = colors.slice(1).concat(colors[0]);
+    if (!colors.length && translucent) colors = [VINYL_COLORS.find((x) => x.id === 'clear')];
+    if (!colors.length || (colors[0].id === 'black' && !pattern)) return null; // schwarz ist der Normalfall
+    const out = { color: colors[0].id, translucent: translucent || colors[0].id === 'clear', pattern };
+    if (colors.length > 1) out.more = colors.slice(1, 4).map((c) => c.id);
+    return out;
   }
 
   /**
@@ -396,11 +405,46 @@
     return out;
   }
 
+  /**
+   * Ein weiterer Rechner verbindet sich mit einer vorhandenen Sammlung: Deren Stand gilt. Von hier kommen nur
+   * eigene Lieblinge, Wünsche, selbst hinzugefügte Platten und die eigene Person dazu – nie Angaben aus der
+   * mitgelieferten Startsammlung (Kennungen p0001 …). Gleichnamige Personen werden zu einer.
+   */
+  function adoptRemote(local, remote) {
+    const pmap = new Map();
+    const theirs = (remote.profiles || []).filter((p) => !p.deleted);
+    for (const p of local.profiles || []) {
+      const twin = theirs.find((q) => normalize(q.name) === normalize(p.name));
+      if (twin && twin.id !== p.id) pmap.set(p.id, twin.id);
+    }
+    const mapFavs = (favs) => (favs ? Object.fromEntries(Object.entries(favs).map(([k, v]) => [pmap.get(k) || k, v])) : favs);
+    const map = new Map((remote.records || []).map((r) => [r.id, r]));
+    const deleted = Object.assign({}, remote.deleted || {});
+    for (const r of local.records || []) {
+      const favs = mapFavs(r.favs);
+      const there = map.get(r.id);
+      if (there) {
+        const merged = mergeFavs(there.favs, favs);
+        if (favs && JSON.stringify(merged) !== JSON.stringify(there.favs)) map.set(r.id, Object.assign({}, there, { favs: merged, updatedAt: new Date().toISOString() }));
+        continue;
+      }
+      if (/^p\d{4}$/.test(r.id) || deleted[r.id]) continue; // Startsammlung bzw. dort bewusst gelöscht
+      const own = Object.assign({}, r);
+      if (favs) own.favs = favs;
+      if (r.wishOf) own.wishOf = pmap.get(r.wishOf) || r.wishOf;
+      map.set(r.id, own);
+    }
+    const out = Object.assign({}, remote, { records: Array.from(map.values()), deleted });
+    const profiles = mergeProfiles((local.profiles || []).filter((p) => !pmap.has(p.id)), remote.profiles);
+    if (profiles) out.profiles = profiles;
+    return out;
+  }
+
   return {
     EDITIONS, STATUS,
     normalize, artistKey, albumKey, artistSortKey, levenshtein, similarity,
     buildSearchIndex, matchQuery, matchSong, tokenize,
     guessEdition, decadeOf, decadeLabel,
-    findDuplicates, duplicateIds, artistProfile, mergeDocs, mergeRecord, mergeFavs, mergeProfiles, mergeTrash, pruneTrash, VINYL_COLORS, parseVinylColor, coverProxy
+    findDuplicates, duplicateIds, artistProfile, mergeDocs, mergeRecord, adoptRemote, mergeFavs, mergeProfiles, mergeTrash, pruneTrash, VINYL_COLORS, parseVinylColor, coverProxy
   };
 });

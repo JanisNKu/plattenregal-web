@@ -84,6 +84,44 @@
 
   PR.stopCoverSearch = function () { stopRequested = true; };
 
+  /* ---------- Plattenfarben über Discogs (nur mit Schlüssel) ---------- */
+  let vyRunning = false;
+  const needsVinyl = (r) => !r.vinyl && (!r.dgAt || Date.now() - Date.parse(r.dgAt) > 180 * 864e5);
+  PR.vinylTodo = () => PR.state.doc.records.filter(needsVinyl).length;
+  PR.startVinylSearch = async function () {
+    const token = PR.getSetting('discogsToken');
+    if (api.platform === 'web' || vyRunning || !token) return;
+    const el = $('#vinyl-status');
+    const say = (t) => { el.hidden = !t; el.innerHTML = t || ''; };
+    const queue = PR.state.doc.records.filter(needsVinyl).map((r) => r.id);
+    if (!queue.length) return;
+    vyRunning = true;
+    let done = 0, found = 0, failures = 0;
+    for (const id of queue) {
+      if (PR.getSetting('discogsToken') !== token) break; // Schlüssel entfernt oder geändert
+      const r = PR.byId(id);
+      if (!r || !needsVinyl(r)) { done++; continue; }
+      say(`<span class="spinner"></span><span>Plattenfarben werden gesucht … ${done} von ${queue.length}</span>`);
+      try {
+        const g = await api.vinylGuess({ artist: r.artist, album: r.album, barcode: r.pressing && r.pressing.barcode }, token);
+        failures = 0;
+        const now = PR.byId(id);
+        if (now && needsVinyl(now)) {
+          const patch = { dgAt: new Date().toISOString() };
+          if (g) { const { share, exact, ...v } = g; patch.vinyl = Object.assign(v, exact ? { source: 'auto' } : { source: 'vermutet', share }); found++; }
+          PR.updateRecord(id, patch, true);
+        }
+      } catch (e) {
+        if (/Schlüssel/.test(e.message)) { say(`<span>${e.message}</span>`); break; }
+        if (++failures >= 3) { say('<span>Farbsuche pausiert – keine Verbindung zu Discogs.</span>'); vyRunning = false; setTimeout(() => PR.startVinylSearch(), 5 * 60 * 1000); return; }
+      }
+      done++;
+    }
+    vyRunning = false;
+    PR.refresh();
+    if (done >= queue.length) { say(`<span>✓ Plattenfarben geprüft${found ? `: ${found} farbige gefunden` : ''}.</span>`); setTimeout(() => say(''), 12000); }
+  };
+
   /* ---------- Titellisten (für die Liedersuche) im Hintergrund laden ---------- */
   let tlRunning = false;
   const needsTracklist = (r) => {

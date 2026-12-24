@@ -11,7 +11,7 @@
     { id: 'display', icon: 'palette', label: 'Darstellung', render: renderDisplay },
     { id: 'sync', icon: 'phone', label: WEB ? 'Verbindung' : 'iPhone & Abgleich', render: (box) => PR.renderSyncSection(box) },
     { id: 'data', icon: 'safe', label: 'Daten & Sicherung', render: renderData, desktop: true },
-    { id: 'music', icon: 'music', label: 'Cover', render: renderMusic, desktop: true },
+    { id: 'music', icon: 'music', label: 'Cover & Farben', render: renderMusic, desktop: true },
     { id: 'about', icon: WEB ? 'help' : 'update', label: WEB ? 'Hilfe' : 'Updates & Hilfe', render: renderAbout }
   ].filter((t) => !WEB || !t.desktop);
   let lastTab = 'display';
@@ -163,7 +163,7 @@
     }));
   }
 
-  /* ---------- Cover (nur Computer) ---------- */
+  /* ---------- Cover und Plattenfarben (nur Computer; gilt über den Abgleich auch auf dem iPhone) ---------- */
   function renderMusic(box) {
     const cs = PR.coverStats();
     box.innerHTML = `
@@ -171,8 +171,44 @@
         <h3>Cover</h3>
         <p>Originalcover für <strong>${cs.withCover} von ${cs.total}</strong> Platten${cs.missing ? `, für ${cs.missing} gibt es bisher keins` : ''}. Neue werden von selbst gesucht.</p>
         <div class="btn-row"><button class="btn btn-soft btn-sm" id="st-cover"><span data-icon="search"></span>Fehlende Cover erneut suchen</button></div>
-        <p class="hint" style="margin-top:10px">Falsches Cover? In der Platte „Falsches Album? Richtiges auswählen“ öffnen.</p>
+        <p class="hint" style="margin-top:10px">Falsches Cover? In der Platte „Anderes Cover / Ausgabe“ öffnen.</p>
+      </section>
+      <section class="settings-section">
+        <h3>Farben der Schallplatten</h3>
+        <p>Discogs, die große Datenbank für Plattensammler, kennt die Farben fast aller Pressungen. Mit einem kostenlosen Schlüssel erkennt Plattenregal farbige Platten von selbst.</p>
+        <p class="update-state" id="dg-state" aria-live="polite"></p>
+        <div class="manual-code"><input id="dg-token" type="password" placeholder="Discogs-Schlüssel (Token)" autocomplete="off" spellcheck="false"><button type="button" class="btn btn-soft btn-sm" data-paste="#dg-token" data-paste-then="#dg-save"><span data-icon="paste"></span>Einfügen</button><button class="btn btn-soft btn-sm" id="dg-save">Verbinden</button></div>
+        <details class="sy-more" id="dg-help"><summary>So bekommt man den Schlüssel (kostenlos, kein Abo)</summary>
+          <ol class="steps" style="margin-top:8px"><li><button class="link-btn" id="dg-link">Discogs-Entwicklerseite öffnen</button> und anmelden. Ohne Konto dort zuerst kostenlos registrieren.</li><li>Auf <b>„Generate new token“</b> klicken.</li><li>Die Zeichenfolge kopieren, hier auf <b>„Einfügen“</b> klicken – fertig.</li></ol>
+        </details>
+        <p class="hint" style="margin-top:10px">Farbdaten von Discogs. Plattenregal gehört nicht zu Discogs.</p>
       </section>`;
+    const dgState = $('#dg-state', box), dgInput = $('#dg-token', box);
+    const showDg = () => {
+      const on = !!PR.getSetting('discogsToken'), n = PR.all().filter((r) => r.vinyl && r.vinyl.color !== 'black').length;
+      dgState.textContent = on ? `✓ Mit Discogs verbunden – ${PR.plural(n, 'farbige Platte', 'farbige Platten')} erkannt${PR.vinylTodo() ? `, ${PR.vinylTodo()} noch zu prüfen` : ''}.` : '';
+      $('#dg-help', box).open = !on;
+      $('#dg-save', box).textContent = on ? 'Ändern' : 'Verbinden';
+    };
+    showDg();
+    $('#dg-link', box).onclick = () => api.openExternal('https://www.discogs.com/settings/developers');
+    $('#dg-save', box).onclick = async () => {
+      const v = dgInput.value.trim();
+      if (!v) {
+        if (PR.getSetting('discogsToken') && await PR.confirm({ title: 'Verbindung zu Discogs trennen?', text: 'Schon erkannte Farben bleiben erhalten.', yes: 'Trennen' })) PR.setSetting('discogsToken', '');
+        if (!document.body.contains(box)) PR.openSettings('music');
+        return;
+      }
+      dgState.innerHTML = '<span class="spinner"></span>Schlüssel wird geprüft …';
+      try {
+        const me = await api.discogsCheck(v);
+        PR.setSetting('discogsToken', v);
+        dgInput.value = '';
+        showDg();
+        PR.toast(`Mit Discogs verbunden (${me.username}). Die Farben werden jetzt im Hintergrund gesucht.`, { duration: 7000 });
+        PR.startVinylSearch();
+      } catch (e) { dgState.textContent = '⚠ ' + e.message; }
+    };
     $('#st-cover', box).onclick = () => { PR.startCoverSearch(true); PR.toast('Die Cover-Suche läuft im Hintergrund – Fortschritt unten links.'); };
   }
 

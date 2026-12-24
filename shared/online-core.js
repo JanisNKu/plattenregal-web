@@ -4,6 +4,7 @@
  *  - MusicBrainz + Cover Art Archive: Erstveröffentlichung, Stil, Originalcover, Album-Infos
  *  - Wikipedia/Wikidata: Kurztext, Charts, Auszeichnungen
  *  - Deezer (Fans)
+ *  - Discogs (Pressungen und Plattenfarben, mit eigenem kostenlosen Schlüssel)
  * Die Umgebung liefert nur die Funktion zum Abrufen (fetchJson).
  */
 (function (root, factory) {
@@ -261,8 +262,9 @@
     return (g['artist-credit'] || []).map((a) => a.name + (a.joinphrase || '')).join('');
   }
 
-  async function mbFindGroup(artist, album, year, bg) {
+  async function mbFindGroup(artist, album, year, bg, edition) {
     const recKey = logic.albumKey(album);
+    const wantSingle = edition === 'Single/EP';
     const pick = (groups) => groups.map((g) => {
       let aSim = bestSim(titleKeys(g.title, creditName(g)), titleKeys(album, artist));
       const arSim = artist ? artistSim(creditName(g), artist) : 0.8;
@@ -273,6 +275,9 @@
       let score = aSim * 0.6 + arSim * 0.4;
       if (year && y) score += y === year ? 0.08 : Math.abs(y - year) > 2 ? -0.15 : 0;
       if ((g['secondary-types'] || []).length) score -= 0.03;
+      // Singles heißen oft genauso wie das Album („Back in Black“) – gemeint ist die LP, außer bei Single/EP
+      const isSingle = /^(Single|EP)$/.test(g['primary-type'] || '');
+      if (isSingle !== wantSingle) score -= isSingle ? 0.12 : 0.02;
       return { g, aSim, arSim, score };
     }).filter((x) => x.aSim >= 0.86 && x.arSim >= 0.8).sort((a, b) => b.score - a.score)[0];
 
@@ -339,7 +344,7 @@
   async function findCover(rec) {
     let networkError = null;
     try {
-      const g = await mbFindGroup(rec.artist, rec.album, rec.year, true);
+      const g = await mbFindGroup(rec.artist, rec.album, rec.year, true, rec.edition);
       if (g && await caaHasFront(g.id)) {
         return { cover: { url: `https://coverartarchive.org/release-group/${g.id}/front-500`, source: 'caa', mbid: g.id } };
       }
@@ -393,10 +398,100 @@
     };
   }
 
+  /* ---------------- Discogs ---------------- */
+  // Höchstens etwa 50 Anfragen pro Minute (erlaubt sind 60)
+  let dgChain = Promise.resolve(), dgLast = 0;
+  function discogsGet(path, token) {
+    const run = async () => {
+      for (let attempt = 0; ; attempt++) {
+        const wait = dgLast + 1200 - Date.now();
+        if (wait > 0) await sleep(wait);
+        dgLast = Date.now();
+        try { return await fetchJson('https://api.discogs.com' + path, { timeout: 15000, headers: { Authorization: 'Discogs token=' + token } }); } catch (e) {
+          if (/HTTP 401/.test(e.message)) throw new Error('Der Discogs-Schlüssel ist ungültig oder abgelaufen.');
+          if (!/HTTP (429|5\d\d)/.test(e.message) || attempt >= 2) throw e;
+          await sleep(15000 * (attempt + 1));
+        }
+      }
+    };
+    const p = dgChain.then(run, run);
+    dgChain = p.catch(() => {});
+    return p;
+  }
+
+  /** Schlüssel prüfen: liefert den Kontonamen. */
+  async function discogsCheck(token) {
+    const me = await discogsGet('/oauth/identity', token);
+    if (!me || !me.username) throw new Error('Discogs hat den Schlüssel nicht erkannt.');
+    return { username: me.username };
+  }
+
+  /** Eine Pressung aus der Discogs-Suche. Die Farbe steht im Freitext der Vinyl-Formate („Red Translucent“). */
+  function discogsEdition(r) {
+    const vinyl = (r.formats || []).filter((f) => f.name === 'Vinyl');
+    // Texte über Etikett, Hülle oder Aufkleber beschreiben nicht die Platte
+    const texts = vinyl.map((f) => String(f.text || '')).flatMap((t) => t.split(/[,;/]\s+/)).filter((t) => t && !/\b(labels?|sleeves?|covers?|jackets?|stickers?|hype|lettering|obi|text|print)\b/i.test(t));
+    const desc = Array.from(new Set(vinyl.flatMap((f) => f.descriptions || [])));
+    const qty = vinyl.reduce((n, f) => n + (parseInt(f.qty, 10) || 1), 0);
+    const note = Array.from(new Set(texts.concat(desc.filter((d) => /limited|numbered|reissue|remaster|deluxe|anniversary|club|promo|unofficial/i.test(d))))).join(', ');
+    return {
+      id: 'dg' + r.id, source: 'discogs', title: r.title || '', year: parseInt(r.year, 10) || null, country: r.country || '',
+      formats: (qty > 1 ? qty + '× ' : '') + (desc.find((d) => /^(LP|EP|Single|Maxi-Single|12"|10"|7")$/.test(d)) || 'Vinyl'),
+      vinyl: true, note, color: logic.parseVinylColor(texts.join(' ')), have: (r.community && r.community.have) || 0,
+      catno: r.catno || '', barcode: (r.barcode || [])[0] || '', unofficial: desc.some((d) => /unofficial/i.test(d)) || desc.some((d) => /test pressing/i.test(d)),
+      thumb: r.thumb || '', url: r.cover_image || '', link: r.uri ? 'https://www.discogs.com' + r.uri : ''
+    };
+  }
+
+  /** Vinyl-Pressungen eines Albums bei Discogs, die verbreitetsten zuerst. code = Strichcode einer bestimmten Pressung. */
+  async function discogsEditions(rec, token, code) {
+    if (!token) return [];
+    const q = code
+      ? 'barcode=' + encodeURIComponent(code)
+      : 'artist=' + encodeURIComponent(rec.artist.replace(/[’‘]/g, "'")) + '&release_title=' + encodeURIComponent(rec.album.replace(/[’‘]/g, "'").replace(/\s*[([].*$/, '') || rec.album);
+    const data = await discogsGet('/database/search?type=release&format=Vinyl&per_page=100&' + q, token);
+    const want = logic.albumKey(rec && rec.album);
+    return (data.results || []).filter((r) => (r.formats || []).some((f) => f.name === 'Vinyl')).filter((r) => {
+      if (code) return true;
+      // „Interpret - Titel“: nur dasselbe Album, keine ähnlich heißenden
+      const t = logic.albumKey(String(r.title || '').split(' - ').slice(1).join(' - '));
+      return t === want || logic.similarity(t, want) >= 0.85 || (want.length >= 6 && t.startsWith(want + ' ') && !/\b(remix(es)?|live|single|demos?|instrumentals?|tribute|sessions?)\b/.test(t.slice(want.length)));
+    }).map(discogsEdition).sort((a, b) => b.have - a.have);
+  }
+
+  /**
+   * Plattenfarbe vermuten: Haben mindestens 60 % der Besitzer bei Discogs Pressungen derselben Farbe, ist sie es wohl.
+   * Liefert { color, translucent, pattern, more?, share } oder null (schwarz oder nicht eindeutig).
+   */
+  function guessVinyl(editions) {
+    const sum = new Map();
+    let total = 0;
+    for (const e of editions) {
+      if (e.unofficial || !e.have) continue;
+      total += e.have;
+      const k = e.color ? JSON.stringify([e.color.color, (e.color.more || []).join()]) : '';
+      const s = sum.get(k) || sum.set(k, { have: 0, color: e.color, top: 0 }).get(k);
+      s.have += e.have;
+      if (e.color && e.have > s.top) { s.top = e.have; s.color = e.color; } // „durchsichtig“/Muster von der verbreitetsten
+    }
+    if (total < 20) return null;
+    const best = Array.from(sum.values()).sort((a, b) => b.have - a.have)[0];
+    if (!best || !best.color || best.have / total < 0.6) return null;
+    return Object.assign({}, best.color, { share: Math.round((best.have / total) * 100) });
+  }
+  async function vinylGuess(rec, token) {
+    const code = rec.barcode;
+    if (code) {
+      const exact = await discogsEditions(rec, token, code);
+      if (exact.length) return exact[0].color ? Object.assign({}, exact[0].color, { exact: true }) : null;
+    }
+    return guessVinyl(await discogsEditions(rec, token));
+  }
+
   /** Alle Ausgaben eines Albums mit eigenem Cover, Vinyl zuerst (z. B. Deluxe, farbiges Vinyl, Neuauflagen). */
   async function albumEditions(rec) {
     let gid = rec.mbid;
-    if (!gid) { const g = await mbFindGroup(rec.artist, rec.album, rec.year); gid = g && g.id; }
+    if (!gid) { const g = await mbFindGroup(rec.artist, rec.album, rec.year, false, rec.edition); gid = g && g.id; }
     if (!gid) return { group: null, editions: [] };
     const data = await mbGet(`https://musicbrainz.org/ws/2/release?release-group=${gid}&inc=media&fmt=json&limit=100`);
     const list = (data.releases || []).filter((r) => r['cover-art-archive'] && r['cover-art-archive'].front).map(editionOf);
@@ -404,7 +499,20 @@
     return { group: gid, editions: list.slice(0, 60) };
   }
 
-  async function barcodeLookup(code) {
+  /** Strichcode nachschlagen; mit Discogs-Schlüssel kommt die genaue Pressung samt Farbe dazu. */
+  async function barcodeLookup(code, discogsToken) {
+    const hit = await barcodeAlbum(code);
+    code = String(code || '').replace(/\D/g, '');
+    let dg = null;
+    if (discogsToken) try { dg = (await discogsEditions(null, discogsToken, code))[0] || null; } catch {}
+    if (!hit && !dg) return null;
+    const out = hit || (() => { const [artist, ...rest] = dg.title.split(' - '); return { artist: artist.replace(/\s*\(\d+\)$|\*$/g, ''), album: rest.join(' - '), year: dg.year, edition: null, cover: dg.url ? { url: dg.url, source: 'discogs', chosen: true } : null, source: 'discogs' }; })();
+    out.pressing = Object.assign({}, out.pressing, dg ? { year: dg.year, country: dg.country, formats: dg.formats, note: dg.note } : {}, { barcode: code });
+    if (dg && dg.color) out.vinyl = Object.assign({}, dg.color, { source: 'auto' });
+    return out;
+  }
+
+  async function barcodeAlbum(code) {
     code = String(code || '').replace(/\D/g, '');
     if (code.length < 8 || code.length > 14) throw new Error('Das sieht nicht wie ein Strichcode aus (8 bis 14 Ziffern).');
     try {
@@ -448,7 +556,7 @@
    */
   async function albumFacts(rec, bg) {
     const g = rec.mbid ? await mbGet(`https://musicbrainz.org/ws/2/release-group/${rec.mbid}?inc=artist-credits&fmt=json`, bg).catch(() => null)
-      : await mbFindGroup(rec.artist, rec.album, rec.year, bg);
+      : await mbFindGroup(rec.artist, rec.album, rec.year, bg, rec.edition);
     const out = { v: FACTS_VERSION, fetchedAt: new Date().toISOString() };
     if (!g) return Object.assign(out, { none: true });
     out.mbid = g.id;
@@ -683,7 +791,7 @@
     let titles = null;
     try {
       let mbid = rec.mbid;
-      if (!mbid) { const g = await mbFindGroup(rec.artist, rec.album, rec.year); mbid = g && g.id; }
+      if (!mbid) { const g = await mbFindGroup(rec.artist, rec.album, rec.year, false, rec.edition); mbid = g && g.id; }
       titles = await wikiTitleFromMusicBrainz(mbid);
     } catch {}
     titles = titles || {};
@@ -706,6 +814,6 @@
   return {
     MATCH_VERSION, FACTS_VERSION, FAME_VERSION,
     suggestAlbums, findAppleAlbum, appleTracks, appleSearch, musicbrainzInfo, findCover, artistAlbums, barcodeLookup,
-    albumFacts, albumFame, albumEditions, parseWikiSuccess
+    findGroup: mbFindGroup, albumFacts, albumFame, albumEditions, discogsCheck, discogsEditions, vinylGuess, guessVinyl, parseWikiSuccess
   };
 });

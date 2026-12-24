@@ -1309,6 +1309,7 @@
     if (s.problem) PR.toast(s.problem, { duration: 12000 });
     if (s.updatedFrom) PR.toast(`Plattenregal wurde auf Version ${s.version} aktualisiert.`, { duration: 7000 });
     setTimeout(() => PR.startCoverSearch && PR.startCoverSearch(), 2500);
+    setTimeout(() => PR.startVinylSearch && PR.startVinylSearch(), 9000);
     setTimeout(() => PR.startTracklistLoad && PR.startTracklistLoad(), 20000);
     let welcomed = false;
     try { welcomed = localStorage.getItem('plattenregal.welcomed') === '1'; } catch {}

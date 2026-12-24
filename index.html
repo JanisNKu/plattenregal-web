@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="icon" href="icon-192.png">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://api.deezer.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; media-src https:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://itunes.apple.com https://musicbrainz.org https://coverartarchive.org https://*.archive.org https://de.wikipedia.org https://en.wikipedia.org https://www.wikidata.org; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://api.deezer.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; media-src https:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://itunes.apple.com https://musicbrainz.org https://coverartarchive.org https://*.archive.org https://de.wikipedia.org https://en.wikipedia.org https://www.wikidata.org https://api.discogs.com; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Plattenregal</title>
   <script src="theme.js"></script>
   <link rel="stylesheet" href="styles.css">
@@ -88,6 +88,7 @@
 
       <p class="cover-status" id="cover-status" hidden></p>
       <p class="cover-status" id="tracks-status" hidden></p>
+      <p class="cover-status" id="vinyl-status" hidden></p>
     </aside>
 
     <main class="main">

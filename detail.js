@@ -240,8 +240,8 @@
         <div class="pressing-box">
           <span class="vinyl-preview vinyl-mini" style="--g:${color};${PR.vinylVars(r)}" aria-hidden="true"><i></i></span>
           <div class="pressing-text">
-            <p><strong>Platte: ${esc(PR.vinylLabel(r.vinyl))}</strong></p>
-            <p class="muted">${r.pressing ? esc([r.pressing.year, r.pressing.country, r.pressing.formats, r.pressing.note].filter(Boolean).join(' · ')) : r.cover && r.cover.source === 'photo' ? 'Cover: eigenes Foto' : 'Standard-Cover'}</p>
+            <p><strong>Platte: ${esc(PR.vinylLabel(r.vinyl))}</strong>${r.vinyl && r.vinyl.source === 'vermutet' ? ' <span class="muted">(vermutlich)</span>' : ''}</p>
+            <p class="muted">${r.pressing ? esc([r.pressing.year, r.pressing.country, r.pressing.formats, r.pressing.note].filter(Boolean).join(' · ')) : r.notes ? esc(r.notes) : r.cover && r.cover.source === 'photo' ? 'Cover: eigenes Foto' : 'Standard-Cover'}</p>
             <div class="btn-row" style="margin-top:8px">
               <button class="btn btn-soft btn-sm" id="d-look"><span data-icon="camera"></span>Anderes Cover / Ausgabe</button>
               <button class="btn btn-ghost btn-sm" id="d-color">Farbe der Platte</button>
