@@ -99,7 +99,8 @@
     const repoName = `${o.owner}/${o.repo}`;
     let lastCommit = null;   // zuletzt gesehener Stand auf GitHub
     let lastFp = null;       // Fingerabdruck dieses Stands
-    let refEtag = null;
+    let refEtag = null;      // Kennung und Stand der letzten Zweig-Abfrage (gehören zusammen)
+    let refSha = null;
 
     async function gh(method, url, body, extraHeaders) {
       const res = await httpFetch(API + url, {
@@ -122,7 +123,9 @@
 
     async function headCommit() {
       const res = await gh('GET', `/repos/${repoName}/git/ref/heads/${o.branch}`, null, refEtag ? { 'If-None-Match': refEtag } : null);
-      if (res.status === 304) return { sha: lastCommit, unchanged: true };
+      // „Unverändert“ heißt: wie bei der letzten Abfrage – nicht: wie beim letzten gelungenen Laden
+      if (res.status === 304) return { sha: refSha, unchanged: true };
+      refEtag = null; refSha = null;
       if (res.status === 404) {
         // Zweig gibt es noch nicht – oder das Repo fehlt
         const repo = await gh('GET', `/repos/${repoName}`);
@@ -130,9 +133,10 @@
         return { sha: null };
       }
       if (!res.ok) { const e = new Error(friendly(res.status, repoName)); e.status = res.status; throw e; }
-      refEtag = res.headers.get('etag');
+      const etag = res.headers.get('etag');
       const j = await res.json();
-      return { sha: j.object.sha };
+      refEtag = etag; refSha = j.object.sha;
+      return { sha: refSha };
     }
 
     /** Stand von GitHub holen. Liefert {doc, commit} oder {unchanged:true} oder {empty:true}. */
@@ -141,7 +145,7 @@
       if (!head.sha) return { empty: true };
       if (!force && head.sha === lastCommit) return { unchanged: true, commit: head.sha };
       const res = await gh('GET', `/repos/${repoName}/contents/${o.path}?ref=${head.sha}`, null, { Accept: 'application/vnd.github.raw' });
-      if (res.status === 404) return { empty: true };
+      if (res.status === 404) return { empty: true, commit: head.sha };
       if (!res.ok) { const e = new Error(friendly(res.status, repoName)); e.status = res.status; throw e; }
       const doc = await decrypt(new Uint8Array(await res.arrayBuffer()), o.key);
       lastCommit = head.sha;
@@ -159,7 +163,15 @@
       const head = await headCommit();
       if ((head.sha || null) !== (expectedCommit || null)) return { conflict: true };
       if (head.sha) await ghJson('PATCH', `/repos/${repoName}/git/refs/heads/${o.branch}`, { sha: commit.sha, force: true });
-      else await ghJson('POST', `/repos/${repoName}/git/refs`, { ref: `refs/heads/${o.branch}`, sha: commit.sha });
+      else {
+        try {
+          await ghJson('POST', `/repos/${repoName}/git/refs`, { ref: `refs/heads/${o.branch}`, sha: commit.sha });
+        } catch (e) {
+          // 422 = den Zweig gibt es inzwischen doch, ein anderes Gerät war schneller
+          if (e.status === 422) return { conflict: true };
+          throw e;
+        }
+      }
       lastCommit = commit.sha;
       lastFp = await fingerprint(doc);
       refEtag = null;
@@ -179,7 +191,7 @@
         const mergedFp = merged === localDoc ? localFp : await fingerprint(merged);
         const changedLocal = localFp !== mergedFp;
         if (mergedFp === lastFp) return { doc: merged, changedLocal, uploaded: false };
-        const r = await push(merged, remote.empty ? null : (remote.commit || lastCommit));
+        const r = await push(merged, remote.commit || null);
         if (!r.conflict) return { doc: merged, changedLocal, uploaded: true };
         localDoc = merged; // jemand war schneller → noch einmal zusammenführen
       }

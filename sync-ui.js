@@ -35,6 +35,9 @@
     renderConnected(box, st);
   };
 
+  const CODE_WHERE = 'Am anderen Computer: Einstellungen → „iPhone &amp; Abgleich“ → „Weitere Möglichkeiten“ → <b>„Verbindungscode für weiteren Computer kopieren“</b>.';
+  const codeRow = '<div class="manual-code"><input id="sy-code" type="password" placeholder="PRV1.…" autocomplete="off" spellcheck="false"><button type="button" class="btn btn-soft btn-sm" data-paste="#sy-code" data-paste-then="#sy-code-go"><span data-icon="paste"></span>Einfügen</button><button class="btn btn-soft btn-sm" id="sy-code-go">Verbinden</button></div>';
+
   function renderSetup(box) {
     box.innerHTML = `
       <h3>iPhone &amp; Abgleich</h3>
@@ -50,9 +53,9 @@
       <div class="manual-code"><input id="sy-token" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false"><button type="button" class="btn btn-soft btn-sm" data-paste="#sy-token" data-paste-then="#sy-connect"><span data-icon="paste"></span>Einfügen</button><button class="btn btn-primary btn-sm" id="sy-connect">Verbinden</button></div>
       <p class="hint" style="margin-top:6px">Tipp: Schlüssel bei GitHub kopieren, dann einfach auf <b>Einfügen</b> klicken – die Verbindung startet von selbst.</p>
       <p class="listen-status" id="sy-state" hidden></p>
-      <details class="sy-more"><summary>Weiterer Computer mit Verbindungscode</summary>
-        <p class="muted small">Auf dem ersten Computer unter „iPhone &amp; Abgleich“ den Verbindungscode kopieren und hier einfügen.</p>
-        <div class="manual-code"><input id="sy-code" placeholder="PRV1.…" autocomplete="off" spellcheck="false"><button type="button" class="btn btn-soft btn-sm" data-paste="#sy-code" data-paste-then="#sy-code-go"><span data-icon="paste"></span>Einfügen</button><button class="btn btn-soft btn-sm" id="sy-code-go">Verbinden</button></div>
+      <details class="sy-more" id="sy-code-box"><summary>Weiterer Computer mit Verbindungscode</summary>
+        <p class="muted small">${CODE_WHERE} Dann hier einfügen.</p>
+        ${codeRow}
       </details>`;
     PR.fillIcons(box);
     $('#sy-token-link', box).onclick = () => api.openExternal(TOKEN_URL);
@@ -67,9 +70,17 @@
         PR.renderSyncSection(box);
       } catch (e) {
         if (/anderen Schlüssel/.test(e.message)) {
-          stateEl.innerHTML = `${esc(e.message)} <button class="link-btn" id="sy-force">Mit dieser Sammlung ersetzen</button>`;
-          $('#sy-force', box).onclick = () => run(() => api.syncSetup($('#sy-token', box).value, true));
+          // Der Normalfall: Ein anderer Computer ist schon verbunden – dann gehört dieser dazu, statt alles zu ersetzen
+          stateEl.innerHTML = `<span>Auf GitHub liegt schon eine Sammlung von einem anderen Computer. Damit dieser hier dieselbe Sammlung zeigt, braucht er den <b>Verbindungscode</b> – bitte unten einfügen. <button class="link-btn" id="sy-force">Anderer Computer nicht mehr da?</button></span>`;
+          $('#sy-code-box', box).open = true;
+          const token = $('#sy-token', box).value;
+          $('#sy-force', box).onclick = async () => {
+            const ok = await PR.confirm({ title: 'Sammlung auf GitHub ersetzen?', text: `Auf GitHub steht danach nur noch die Sammlung von diesem Computer (${PR.state.doc.records.filter((r) => !r.wish).length} Platten). Was nur dort gespeichert ist, geht verloren. Andere Computer und iPhones müssen neu verbunden werden.`, yes: 'Ersetzen', danger: true });
+            if (ok) { try { await api.syncSetup(token, true); PR.toast('Abgleich eingerichtet.'); } catch (err) { PR.toast(err.message, { error: true }); } }
+            PR.openSettings('sync');
+          };
         } else stateEl.textContent = e.message;
+        stateEl.scrollIntoView({ block: 'start' }); // steht sonst unter dem sichtbaren Rand
       }
     };
     $('#sy-connect', box).onclick = () => run(() => api.syncSetup($('#sy-token', box).value, false));
@@ -77,7 +88,30 @@
     $('#sy-code-go', box).onclick = () => run(() => api.syncApplyCode($('#sy-code', box).value));
   }
 
+  /** Dieser Computer hat einen anderen Schlüssel als die Sammlung auf GitHub – der QR-Code von hier würde nicht funktionieren. */
+  function renderMismatch(box) {
+    box.innerHTML = `
+      <h3>iPhone &amp; Abgleich</h3>
+      <p class="sync-state bad">⚠ Dieser Computer ist nicht mit der Sammlung auf GitHub verbunden.</p>
+      <p>Die Sammlung dort gehört zu einem anderen Computer oder hat einen neuen Schlüssel bekommen. Mit dem <strong>Verbindungscode</strong> geht es wieder. Die Platten hier werden vorher gesichert.</p>
+      <p class="muted small">${CODE_WHERE}</p>
+      ${codeRow}
+      <p class="listen-status" id="sy-state" hidden></p>
+      <div class="btn-row" style="margin-top:14px"><button class="btn btn-ghost btn-sm" id="sy-now"><span data-icon="restore"></span>Noch einmal versuchen</button><button class="btn btn-ghost btn-sm" id="sy-off">Abgleich beenden</button></div>`;
+    PR.fillIcons(box);
+    const stateEl = $('#sy-state', box);
+    $('#sy-code-go', box).onclick = async () => {
+      stateEl.hidden = false;
+      stateEl.innerHTML = '<span class="spinner"></span>Verbindung wird eingerichtet …';
+      try { await api.syncApplyCode($('#sy-code', box).value); PR.toast('Verbunden.'); PR.renderSyncSection(box); } catch (e) { stateEl.textContent = e.message; }
+    };
+    $('#sy-now', box).onclick = async () => { try { await api.syncNow(); } catch {} PR.renderSyncSection(box); };
+    $('#sy-off', box).onclick = async () => { await api.syncDisable(); PR.renderSyncSection(box); };
+  }
+
   function renderConnected(box, st) {
+    if (/Schlüssel passt nicht/.test(st.lastError || '')) return renderMismatch(box);
+    const expired = /ungültig oder abgelaufen/.test(st.lastError || '');
     box.innerHTML = `
       <h3>iPhone &amp; Abgleich</h3>
       <div class="sync-grid">
@@ -92,14 +126,14 @@
           </div>
         </div>
       </div>
-      <details class="sy-more"><summary>Weitere Möglichkeiten</summary>
+      <details class="sy-more"${expired ? ' open' : ''}><summary>Weitere Möglichkeiten</summary>
         <div class="btn-row" style="margin-top:10px">
           <button class="btn btn-ghost btn-sm" id="sy-code">Verbindungscode für weiteren Computer kopieren</button>
           <button class="btn btn-ghost btn-sm" id="sy-rotate">Neuen Schlüssel erzeugen</button>
           <button class="btn btn-ghost btn-sm" id="sy-newtoken">GitHub-Zugangsschlüssel erneuern</button>
           <button class="btn btn-ghost btn-sm" id="sy-off">Abgleich beenden</button>
         </div>
-        <div class="manual-code" id="sy-token-row" hidden style="margin-top:10px"><input id="sy-token2" type="password" placeholder="neuer github_pat_…" autocomplete="off"><button type="button" class="btn btn-soft btn-sm" data-paste="#sy-token2" data-paste-then="#sy-token-save"><span data-icon="paste"></span>Einfügen</button><button class="btn btn-soft btn-sm" id="sy-token-save">Speichern</button></div>
+        <div class="manual-code" id="sy-token-row"${expired ? '' : ' hidden'} style="margin-top:10px"><input id="sy-token2" type="password" placeholder="neuer github_pat_…" autocomplete="off"><button type="button" class="btn btn-soft btn-sm" data-paste="#sy-token2" data-paste-then="#sy-token-save"><span data-icon="paste"></span>Einfügen</button><button class="btn btn-soft btn-sm" id="sy-token-save">Speichern</button></div>
         <p class="muted small">Gespeichert wird verschlüsselt im privaten Repo ${esc(st.owner)}/${esc(st.repo)} (Zweig „daten“). Die iPhone-Seite: ${esc(st.owner.toLowerCase())}.github.io/${esc(st.webRepo)}</p>
       </details>`;
     PR.fillIcons(box);
